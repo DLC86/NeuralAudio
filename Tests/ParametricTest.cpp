@@ -22,6 +22,43 @@ std::unique_ptr<ParametricModel> Load(nlohmann::json source, NeuralAudio::Neural
     return std::unique_ptr<ParametricModel>(p);
 }
 
+
+void TestFaveroPNAM(NeuralAudio::NeuralModelLoader& loader) {
+    const auto source = nlohmann::json::parse(R"PNAM({"format":"pnam","version":1,"amplifier":"Synthetic FiLM","controls":[{"id":"gain","label":"Gain","min":0,"max":10,"default":5,"model_min":0,"model_max":1,"capture_step":0.2}],"base_nam":{"version":"0.7.0","architecture":"WaveNet","sample_rate":48000,"metadata":{},"config":{"layers":[{"input_size":1,"condition_size":1,"head":{"out_channels":1,"kernel_size":1,"bias":true},"channels":1,"kernel_sizes":[1],"dilations":[1],"activation":[{"type":"Tanh"}],"bottleneck":1,"head1x1":{"active":false,"out_channels":1,"groups":1},"layer1x1":{"active":true,"groups":1},"groups_input":1,"groups_input_mixin":1,"conv_pre_film":{"active":false,"shift":true,"groups":1},"conv_post_film":{"active":false,"shift":true,"groups":1},"input_mixin_pre_film":{"active":false,"shift":true,"groups":1},"input_mixin_post_film":{"active":false,"shift":true,"groups":1},"activation_pre_film":{"active":false,"shift":true,"groups":1},"activation_post_film":{"active":false,"shift":true,"groups":1},"layer1x1_post_film":{"active":false,"shift":true,"groups":1},"head1x1_post_film":{"active":false,"shift":true,"groups":1},"gating_mode":["none"],"secondary_activation":[null],"slimmable":null}],"head":null,"head_scale":1},"weights":[1,1,0,0,1,0,1,0,1]},"film_linear":[{"scale":[[0.5]],"shift":[[0.25]],"bias":[0.1]}],"output_trim_db":6})PNAM");
+    auto model = Load(source, loader);
+    const auto& specs = model->GetControls();
+    Check(specs.size() == 1 && specs[0].name == "Gain" && specs[0].minimum == 0 &&
+          specs[0].maximum == 10 && model->GetControlValues()[0] == 5,
+          "Favero PNAM control metadata mismatch");
+    Check(!model->HasQualityScaling(), "Favero PNAM must have one fixed size");
+    Check(std::abs(model->GetOutputGainDB() - 6) < 1e-6f, "Favero default trim");
+    for (auto mode : {OutputMode::Raw, OutputMode::Auto}) {
+        model->SetOutputMode(mode);
+        for (const float dial : {5.f, 0.f, 10.f, 2.5f}) {
+            model->SetControlValues(std::vector<float>{dial});
+            std::vector<float> in(64, .2f), out(64);
+            model->Process(in.data(), out.data(), in.size());
+            const float g = dial / 10;
+            const float gain = mode == OutputMode::Auto ? std::pow(10.f, .3f) : 1.f;
+            const float expected = gain * std::tanh((1 + .5f*g)*.2f + .25f*g + .1f);
+            for (float v : out)
+                Check(std::isfinite(v) && std::abs(v - expected) < 4e-4f,
+                      "Favero preactivation FiLM parity mismatch");
+        }
+    }
+    bool rejected = false;
+    try { model->SetControlValues(std::vector<float>{11}); } catch (...) { rejected = true; }
+    Check(rejected && model->GetControlValues()[0] == 2.5f, "Favero invalid control accepted");
+    auto bad = source; bad["film_linear"][0]["scale"] = nlohmann::json::array();
+    rejected = false;
+    try { auto invalid = Load(bad, loader); } catch (...) { rejected = true; }
+    Check(rejected, "Favero malformed FiLM matrix accepted");
+    bad = source; bad["base_nam"]["weights"].erase(bad["base_nam"]["weights"].begin());
+    rejected = false;
+    try { auto invalid = Load(bad, loader); } catch (...) { rejected = true; }
+    Check(rejected, "Favero truncated WaveNet weights accepted");
+}
+
 void TestOutputVolume(const nlohmann::json& base, NeuralAudio::NeuralModelLoader& loader) {
     auto source=base;
     const nlohmann::json curve={{"schema_version",1},{"name","Volume"},{"index",1},
@@ -280,6 +317,7 @@ int main(int argc, char** argv) {
         const auto input = manifest.at("input").get<std::vector<float>>();
         TestAutoOutputModeAllModels();
         NeuralAudio::NeuralModelLoader loader;
+        TestFaveroPNAM(loader);
         TestSwitchOptionIndices(dir, loader);
         TestLinearKernelWeightSmoothing(dir, loader);
         loader.SetDefaultMaxAudioBufferSize(257);
