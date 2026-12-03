@@ -352,7 +352,7 @@ namespace NeuralAudio
         if ((extension == ".nam" || extension == ".pnam") &&
             (architecture == "HyperA2" || architecture == "ParametricSlimmableContainer" ||
              architecture == "HyperWaveNet" || architecture == "ConcatWaveNet" ||
-             architecture == "ParametricOutputGain"))
+             architecture == "ParametricOutputGain" || architecture == "FiLMA2"))
         {
             auto model = std::make_unique<ParametricModel>();
             model->SetModelLoader(this);
