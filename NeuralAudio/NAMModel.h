@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <stdexcept>
 #include "NeuralModel.h"
 #include "NeuralModelImpl.h"
 #include <NAM/activations.h>
@@ -90,6 +92,7 @@ namespace NeuralAudio
 
 		void SetMaxAudioBufferSize(const int maxSize) override
 		{
+			if (maxSize <= 0) throw std::invalid_argument("NAM buffer size must be positive");
 			if (maxSize != currentMaxSize)	// Don't reset if we don't need to
 			{
 				namModel->Reset(namModel->GetExpectedSampleRate(), maxSize);
@@ -100,7 +103,16 @@ namespace NeuralAudio
 
 		void Process(const float* input, float* output, size_t numSamples) override
 		{
-			namModel->process(const_cast<float**>(&input), &output, (int)numSamples);
+			while (numSamples > 0)
+			{
+				const size_t chunkSize = std::min(numSamples, static_cast<size_t>(currentMaxSize));
+				float* inputPtr = const_cast<float*>(input);
+				float* outputPtr = output;
+				namModel->process(&inputPtr, &outputPtr, static_cast<int>(chunkSize));
+				input += chunkSize;
+				output += chunkSize;
+				numSamples -= chunkSize;
+			}
 		}
 
 		void Prewarm() override

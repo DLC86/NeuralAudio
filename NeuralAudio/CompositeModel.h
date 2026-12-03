@@ -254,7 +254,7 @@ namespace NeuralAudio
 				{
 					modelIndex = std::get<1>(level);
 
-					if (qualityScale <= std::get<0>(level))
+					if (qualityScale < std::get<0>(level))
 						break;
 				}
 

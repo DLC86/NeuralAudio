@@ -258,7 +258,7 @@ int PnamSetLite(NeuralModel* model, bool lite) {
 #ifdef BUILD_PNAM
     return WithPnam(model, [&](auto& p) {
         if (lite && !p.HasQualityScaling()) throw std::invalid_argument("No Lite variant");
-        p.SetQualityScaleFactor(lite ? 0.5f : 1.0f);
+        p.SetQualityScaleFactor(lite ? 0.0f : 1.0f);
         p.Prewarm();
     });
 #else

@@ -5,6 +5,7 @@
 #include "NAMModel.h"
 #ifdef BUILD_PNAM
 #include "ParametricModel.h"
+#include <NAM/favero_pnam.h>
 #endif
 #endif
 #ifdef BUILD_RTNEURAL
@@ -352,7 +353,7 @@ namespace NeuralAudio
         if ((extension == ".nam" || extension == ".pnam") &&
             (architecture == "HyperA2" || architecture == "ParametricSlimmableContainer" ||
              architecture == "HyperWaveNet" || architecture == "ConcatWaveNet" ||
-             architecture == "ParametricOutputGain" || architecture == "FiLMA2"))
+             architecture == "ParametricOutputGain" || architecture == "FiLMA2" || nam::IsFaveroPNAM(modelJson)))
         {
             auto model = std::make_unique<ParametricModel>();
             model->SetModelLoader(this);

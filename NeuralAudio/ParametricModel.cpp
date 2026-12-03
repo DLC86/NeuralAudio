@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <NAM/dsp.h>
 #include <NAM/get_dsp.h>
+#include <NAM/favero_pnam.h>
 #include <NAM/parametric_control.h>
 #include <NAM/wavenet/hyper_a2.h>
 #include <NAM/kernel_weight_smoothing.h>
@@ -97,8 +98,10 @@ struct ParametricModel::Impl
     nlohmann::json metadata = nlohmann::json::object();
     std::vector<std::optional<float>> branchLoudness;
     size_t active = 0;
+    float qualityFactor = 1.0f;
     int blockSize = 128;
     float outputReferenceLevel = 12, outputGain = 1;
+    std::optional<float> faveroTrimDb;
     OutputMode requested = OutputMode::Auto;
     OutputMode effective = OutputMode::Raw;
 
@@ -121,6 +124,7 @@ struct ParametricModel::Impl
     }
     float GainDB() const
     {
+        if (requested == OutputMode::Auto && faveroTrimDb) return *faveroTrimDb;
         if (effective == OutputMode::Calibrated)
             return metadata.at("output_level_dbu").get<float>() - outputReferenceLevel;
         if (effective == OutputMode::Normalized)
@@ -130,7 +134,12 @@ struct ParametricModel::Impl
     void UpdateGain()
     {
         effective = requested;
-        if (requested == OutputMode::Auto)
+        if (requested == OutputMode::Auto && faveroTrimDb)
+        {
+            // No calibration/normalization: Auto uses the file playback trim.
+            effective = OutputMode::Raw;
+        }
+        else if (requested == OutputMode::Auto)
         {
             std::string gear;
             auto it = metadata.find("gear_type");
@@ -151,8 +160,10 @@ struct ParametricModel::Impl
 ParametricModel::ParametricModel() : impl(std::make_unique<Impl>()) { loader = nullptr; }
 ParametricModel::~ParametricModel() = default;
 
-void ParametricModel::LoadFromJson(const nlohmann::json& source)
+void ParametricModel::LoadFromJson(const nlohmann::json& document)
 {
+    const bool favero = nam::IsFaveroPNAM(document);
+    const auto source = favero ? nam::FaveroPNAMHostView(document) : document;
     auto next = std::make_unique<Impl>();
     next->requested = impl->requested;
     // Capture the interface reference for this model load; subsequent input
@@ -160,6 +171,8 @@ void ParametricModel::LoadFromJson(const nlohmann::json& source)
     next->outputReferenceLevel = audioInputLevelDBu;
     next->weightUpdateIntervalMs = impl->weightUpdateIntervalMs;
     next->weightSmoothingMs = impl->weightSmoothingMs;
+    if (favero && document.contains("output_trim_db"))
+        next->faveroTrimDb = document.at("output_trim_db").get<float>();
     const auto* gainConfig = pnam::OutputGainCurve::FindConfig(source);
     const auto originalBase=pnam::OutputGainCurve::NeuralSource(source);
     auto base=originalBase;
@@ -194,7 +207,7 @@ void ParametricModel::LoadFromJson(const nlohmann::json& source)
                 if (!v.is_number() || !std::isfinite(v.get<double>()) || !std::isfinite(v.get<float>()))
                     child["metadata"].erase(key);
             }
-        auto model = nam::get_dsp(child);
+        auto model = favero ? nam::LoadFaveroPNAM(document) : nam::get_dsp(child);
         auto* control = dynamic_cast<nam::IParametricControl*>(model.get());
         if (!control || model->NumInputChannels() != 1 || model->NumOutputChannels() != 1)
             throw std::runtime_error("PNAM requires a mono parametric model");
@@ -395,15 +408,17 @@ float ParametricModel::GetRecommendedInputDBAdjustment()
     return HasInputCalibration() ? NeuralModel::GetRecommendedInputDBAdjustment() : 0;
 }
 bool ParametricModel::HasQualityScaling() { return impl->models.size() == 2; }
-float ParametricModel::GetQualityScaleFactor() { return HasQualityScaling() && impl->active == 0 ? 0.5f : 1; }
+float ParametricModel::GetQualityScaleFactor() { return HasQualityScaling() ? impl->qualityFactor : 1.0f; }
 bool ParametricModel::IsQualityChangeRealtimeSafe(float factor)
 {
-    return !HasQualityScaling() || (factor <= 0.5f ? 0u : 1u) == impl->active;
+    return std::isfinite(factor) && (!HasQualityScaling() || (factor < 0.5f ? 0u : 1u) == impl->active);
 }
 void ParametricModel::SetQualityScaleFactor(float factor)
 {
     if (!std::isfinite(factor)) throw std::invalid_argument("Invalid quality factor");
-    const auto next = HasQualityScaling() && factor <= 0.5f ? 0u : impl->models.size() - 1;
+    if (!HasQualityScaling()) return;
+    const auto next = factor < 0.5f ? 0u : 1u;
+    impl->qualityFactor = factor;
     if (impl->active != next) {
         impl->active = next;
         impl->UpdateGain(); // Loudness belongs to the selected Lite/Full branch.

@@ -1,4 +1,4 @@
-# NeuralAudio — DLC86 fork (v0.1.6)
+# NeuralAudio PNAM
 
 This is [DLC86's fork](https://github.com/DLC86/NeuralAudio) of
 [Mike Oliphant's NeuralAudio](https://github.com/mikeoliphant/NeuralAudio).
@@ -62,6 +62,7 @@ For implementation details, see the [PNAM integration guide](PNAM.md) and
 
 ### 3. Full/Lite selection and the parametric fast path
 
+- Supports native Faverooo ParametricNAM v1 A1 FiLM files (fixed size; see [PNAM.md](PNAM.md)).
 - Supports Full (default) and Lite variants of nested parametric models
   through the quality-scaling interface. Both use the same visible controls.
 - Uses the pinned parametric NAM Core fork with A2-specialized kernels and
@@ -182,7 +183,7 @@ NeuralAudio currently supports the following model types:
 - [Neural Amp Modeler](https://github.com/sdatkinson/neural-amp-modeler) (NAM) WaveNet and LSTM models, A1 and A2 support
 - [RTNeural](https://github.com/jatinchowdhury18/RTNeural) keras models (LSTM, GRU)
 
-For WaveNet, the internal implmeentation supports optimized static implemenationas the offical NAM A1 and A2 network architectures:  A1 "Standard", "Lite", "Feather", "Nano" and A2 "Lite" and "Full".
+For WaveNet, the internal implementation supports optimized static implementations of the official NAM A1 and A2 network architectures:  A1 "Standard", "Lite", "Feather", "Nano" and A2 "Lite" and "Full".
 
 For LSTM, the internal implementation supports optimized static models architectures for 1x8, 1x12, 1x16, 1x24, 2x8, 2x12, and 2x16 models.
 
@@ -190,7 +191,7 @@ All A1 NAM files with WaveNet and LSTM architectures not supported statically wi
 
 All non-standard A2 models currently use the NAM Core implementation (and consequently require building with NAM Core enabled).
 
-All keras models not supported internally will fall back to the RTNeural implmentation.
+All keras models not supported internally will fall back to the RTNeural implementation.
 
 # API overview
 
@@ -256,7 +257,7 @@ NeuralAudio::EModelLoadMode::RTNeural  (only supported for LSTM)
 
 You can check which implementation was actually used to load the model with ```model->GetLoadMode()```.
 
-**NOTE:** Because of compile time and executable size considerations, only the internal, NAM Core and dynamic RTNeural implementations are built by default. If you want to use RTNeural for LSTM models, it is recommended that you add ```-DBUILD_STATIC_RTNEURAL=ON``` to your cmake commandline. This will create static model implmentations for the same set of LSTM models as the internal implmentation, and results in increased performance. Interal static LSTM model support is also off by default - to turn it on use ```-DBUILD_INTERNAL_STATIC_LSTM=ON```.
+**NOTE:** Because of compile time and executable size considerations, only the internal, NAM Core and dynamic RTNeural implementations are built by default. If you want to use RTNeural for LSTM models, it is recommended that you add ```-DBUILD_STATIC_RTNEURAL=ON``` to your cmake commandline. This will create static model implementations for the same set of LSTM models as the internal implementation, and results in increased performance. Interal static LSTM model support is also off by default - to turn it on use ```-DBUILD_INTERNAL_STATIC_LSTM=ON```.
 
 ### Composite model load behavior
 
@@ -274,7 +275,7 @@ Note that this means that switching to a different model for the first time via 
 
 Some models (notably, slimmable NAM A2 models) support quality scaling - trading off quality for performance.
 
-Quality scaling is a floating point range from 0.0 (highest performance) to 1.0 (highest quality).
+Quality scaling is a floating point range from 0.0 (highest performance) to 1.0 (highest quality). For both static and parametric Full/Lite containers, the upper threshold is exclusive: below 0.5 selects Lite; 0.5 and above selects Full. Use 0.0 to explicitly select Lite. `GetQualityScaleFactor()` returns the requested factor for dual-size PNAM models.
 
 To set the default quality scaling factor, set it on the loader:
 
@@ -412,18 +413,18 @@ The "ModelTest" application binaries provided in the [Releases section](https://
 
 ```-DWAVENET_FRAMES=XXX```: Sample buffer size for the internal WaveNet implementation. Defaults to **64**. If you know you are going to be using a fixed sample buffer smaller or larger than this, use that instead. Note that the model will still be able to process any buffer size - it is just optimized for this size.
 
-```-DBUFFER_PADDING=XXX```: Amount of padding to convolution layer buffers. This allows ring buffer resets to be staggered accross layers to improve performance. It also uses a significant amount of memory. It is set to **24** by default. It can be set all the way down to 0 to reduce memory usage.
+```-DBUFFER_PADDING=XXX```: Amount of padding to convolution layer buffers. This allows ring buffer resets to be staggered across layers to improve performance. It also uses a significant amount of memory. It is set to **24** by default. It can be set all the way down to 0 to reduce memory usage.
 
 ```-DWAVENET_MATH=XXX```
 ```-DLSTM_MATH=XXX```: Which math approximations (tanh and sigmoid) to use for WaveNet and LSTM models. Options are:
 
   - ```FastMath``` (the default): Use the same approximations as NAM Core.
   - ```EigenMath```: Use Eigen's builtin tanh approximation. Somewhat slower, but more accurate.
-  - ```StdMath```: Use standard math functions. No approxmation used - much slower.
+  - ```StdMath```: Use standard math functions. No approximation used - much slower.
 
 ```-DBUILD_UTILS=ON|OFF```: Build performance/accuracy testing tools (located in the "Utils" folder).
 
-```-DBUILD_NAMCORE=ON|OFF```: Support loading models using the NAM Core implemenations.
+```-DBUILD_NAMCORE=ON|OFF```: Support loading models using the NAM Core implementations.
 
 ```-DNAM_USE_INLINE_GEMM=ON|OFF```: Enable use of inline matrix multiplication in NAM Core.
 
@@ -442,6 +443,7 @@ The following applications and devices are using the NeuralAudio library for mod
 
 - [neural-amp-modeler-lv2](https://github.com/mikeoliphant/neural-amp-modeler-lv2): LV2 plugin for using neural network machine learning amp models.
 - [stompbox](https://github.com/mikeoliphant/stompbox): Guitar amplification and effects pedalboard simulation.
+- [nam-cpu-trainer](https://github.com/mikeoliphant/nam-cpu-trainer): Neural Amp Modeler trainer designed for high performance on CPUs.
 - [NeuralRack](https://github.com/brummer10/NeuralRack): Neural Model and Impulse Response File loader for Linux/Windows.
 - [Darkglass Anagram](https://www.darkglass.com/creation/anagram): Bass guitar effects unit.
 - [neural_tilde](https://github.com/apresta/neural_tilde): Max/MSP external for running neural amplifier captures.

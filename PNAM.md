@@ -115,7 +115,12 @@ model->Process(input, output, numFrames);
 
 The loader defaults to Full. For a nested `HyperA2` or
 `ParametricSlimmableContainer`, select Lite with
-`SetQualityScaleFactor(0.5f)` or Full with `SetQualityScaleFactor(1.0f)`.
+`SetQualityScaleFactor(0.0f)` or Full with `SetQualityScaleFactor(1.0f)`.
+The threshold is exclusive, matching NAM Core: factors below 0.5 select Lite;
+0.5 and above select Full. `GetQualityScaleFactor()` returns the requested
+factor for dual-size models (1.0 for single-size models). C callers can continue
+using `PnamSetLite(model, true)`; it selects Lite and prewarms automatically.
+This changes the previous C++ boundary behavior at exactly 0.5.
 All controls are retained in both variants. Size changes are **offline** operations:
 stop the callback, select the size, call `Prewarm()`, then restart audio. The
 inactive model is not continually processed, to avoid doubling CPU usage.
@@ -226,3 +231,7 @@ bare-metal microcontroller firmware or an audio-device driver.
 
 Upstream NeuralAudio and dependency license notices are retained. No architecture
 change or retraining is required for compatible PNAM files.
+
+### Faverooo ParametricNAM v1
+
+Native playback of `format: "pnam"`, `version: 1` files exported by [ParametricNAM-Training](https://github.com/Faverooo/ParametricNAM-Training) (A1 WaveNet with per-layer linear FiLM). The base WaveNet weights remain unchanged; each control update computes the affine scale and shift applied after convolution plus input mixer and before activation. Physical knob ranges/defaults and their model-domain mappings are retained. The model has one fixed size. Auto output mode uses the optional exported `output_trim_db` as its default playback gain; Raw bypasses the trim and explicit Calibrated/Normalized modes retain their normal semantics. Control changes are applied between audio blocks without a hypernetwork weight ramp. Existing PNAM and NAM formats are unaffected by this dispatch. Static baking/export of this format is not supported. The implementation is based on the publicly documented [reference trainer](https://github.com/Faverooo/ParametricNAM-Training/blob/HEAD/nam_param/variants.py) and [reference Core](https://github.com/Faverooo/ParametricNeuralAmpModelerCore) (MIT).

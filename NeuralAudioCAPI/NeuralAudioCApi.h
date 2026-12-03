@@ -77,6 +77,7 @@ NA_EXTERN int PnamSetOutputMode(NeuralModel* model, int mode);
 NA_EXTERN int PnamGetOutputMode(NeuralModel* model);
 NA_EXTERN int PnamGetEffectiveOutputMode(NeuralModel* model);
 NA_EXTERN int PnamSetCalibrationLevelDBu(NeuralModel* model, float level);
+// Selects Lite (quality 0.0) or Full (quality 1.0), then prewarms. Not real-time safe.
 NA_EXTERN int PnamSetLite(NeuralModel* model, bool lite);
 NA_EXTERN bool PnamHasLite(NeuralModel* model);
 // Returns required bytes including NUL. Pass NULL/0 to query; metadata is never truncated.
