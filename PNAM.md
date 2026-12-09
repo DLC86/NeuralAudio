@@ -90,9 +90,11 @@ adapter; enabling it requires `BUILD_NAMCORE=ON` and `NAM_ENABLE_A2_FAST=ON`.
 
 ```cpp
 #include <NeuralAudio/ParametricModel.h>
+#include <cmath>
 
 NeuralAudio::NeuralModelLoader loader;
 loader.SetDefaultMaxAudioBufferSize(128);
+loader.SetAudioInputLevelDBu(12.0f); // output reference at load
 std::unique_ptr<NeuralAudio::NeuralModel> model(loader.CreateFromFile("amp.pnam"));
 auto* pnam = dynamic_cast<NeuralAudio::ParametricModel*>(model.get());
 if (!pnam) throw std::runtime_error("Not a supported PNAM model");
@@ -110,7 +112,12 @@ pnam->SetWeightUpdateIntervalMs(100.0f);
 pnam->SetWeightSmoothingMs(100.0f);
 
 // Process at GetSampleRate(). Input/output are mono buffers.
+// Apply input correction only if calibration is enabled.
+const float inputGain = std::pow(10.f, model->GetRecommendedInputDBAdjustment() / 20.f);
+const float outputGain = std::pow(10.f, model->GetRecommendedOutputDBAdjustment() / 20.f);
+for (size_t i = 0; i < numFrames; ++i) input[i] *= inputGain;
 model->Process(input, output, numFrames);
+for (size_t i = 0; i < numFrames; ++i) output[i] *= outputGain;
 ```
 
 The loader defaults to Full. For a nested `HyperA2` or
@@ -160,9 +167,11 @@ Real capture listening remains advisable for each host/hardware platform.
 
 ## Output modes and calibration
 
-`Process()` applies the selected output gain. It never normalizes individual knob
-positions or changes their relative loudness. Normalized uses the single exported
-model loudness value, with the same −18 dB target as NAM On Steroids.
+For both static and parametric models, the host applies the recommended
+output gain after `Process()`. It never normalizes individual knob
+positions or changes their relative loudness. Normalized uses the exported
+loudness value (specific to Full/Lite when available), with the same −18 dB
+target as NAM On Steroids. Linear Volume remains part of `Process()`.
 
 | Requested mode | Applied gain in dB | Missing/invalid metadata |
 | --- | --- | --- |
@@ -176,16 +185,23 @@ silently substitute Calibrated if an amp lacks loudness, or Normalized if a peda
 lacks output calibration.
 
 `GetOutputMode()` returns the requested mode, `GetEffectiveOutputMode()` returns
-Raw/Calibrated/Normalized after fallback, and `GetOutputGainDB()` reports the gain
-already applied. `GetRecommendedOutputDBAdjustment()` returns zero for PNAM to
-prevent older hosts applying normalization a second time. Set Raw if the host
-wants to implement all output scaling itself.
+Raw/Calibrated/Normalized after fallback. `GetOutputGainDB()` and the generic
+`GetRecommendedOutputDBAdjustment()` both return the output-mode gain in dB
+for the host to apply. Re-query after changing mode or Full/Lite.
+`Process()` does not apply output-mode gain, even in Auto.
+
+**Migration from earlier PNAM runtimes:** previously PNAM applied the
+selected output trim inside `Process()` and the generic getter returned zero.
+Hosts must now apply the returned gain once, just as for static models.
+A host already applying the generic recommended gain for every model
+requires no architecture-specific change.
 
 Input calibration remains explicit in the host, following NeuralAudio's existing
 convention: apply `GetRecommendedInputDBAdjustment()` when enabled. It is
 `interface calibration - input_level_dbu`, or zero if input calibration metadata
-is missing. Changing `SetAudioInputLevelDBu()` updates the reference used by
-Calibrated output too, matching NAM On Steroids.
+is missing. The Calibrated output reference is captured from the loader's
+input calibration at model load; subsequent `SetAudioInputLevelDBu()` calls
+change input drive only. This behavior and the calibration formulas are unchanged.
 
 `GetMetadataJson()` retains all source metadata, including nested/custom fields,
 ESR Full/Lite, author and calibration values. Missing, null, nonnumeric or
@@ -204,15 +220,16 @@ Include `NeuralAudioCAPI/NeuralAudioCApi.h` (valid C and C++). Use
 - `PnamHasLite`, `PnamSetLite` (offline, also prewarms), and `PnamGetMetadataJson`.
 - `SetModelOutputMode`, `GetModelOutputMode`,
   `GetModelEffectiveOutputMode` apply to static and parametric models.
-  For static models the host applies the returned gain via
-  `GetRecommendedOutputDBAdjustment()`; PNAM already applies gain in Process().
+  For every model the host applies the gain returned by
+  `GetRecommendedOutputDBAdjustment()` after processing.
 
 Setters return 1 on success and 0 on error. Name pointers remain valid until the
 model is destroyed. Metadata retrieval returns the required buffer size including
 the terminating NUL: query with NULL/0, allocate that many bytes outside the audio
 thread, then retrieve it. An undersized buffer is not partially overwritten.
 
-The callback itself is still `Process()`. Do not apply output compensation again.
+The callback itself is still `Process()`. Apply the recommended output
+compensation once in the host, for all architectures.
 
 ## Validation and deployment scope
 
@@ -234,4 +251,4 @@ change or retraining is required for compatible PNAM files.
 
 ### Faverooo ParametricNAM v1
 
-Native playback of `format: "pnam"`, `version: 1` files exported by [ParametricNAM-Training](https://github.com/Faverooo/ParametricNAM-Training) (A1 WaveNet with per-layer linear FiLM). The base WaveNet weights remain unchanged; each control update computes the affine scale and shift applied after convolution plus input mixer and before activation. Physical knob ranges/defaults and their model-domain mappings are retained. The model has one fixed size. Auto output mode uses the optional exported `output_trim_db` as its default playback gain; Raw bypasses the trim and explicit Calibrated/Normalized modes retain their normal semantics. Control changes are applied between audio blocks without a hypernetwork weight ramp. Existing PNAM and NAM formats are unaffected by this dispatch. Static baking/export of this format is not supported. The implementation is based on the publicly documented [reference trainer](https://github.com/Faverooo/ParametricNAM-Training/blob/HEAD/nam_param/variants.py) and [reference Core](https://github.com/Faverooo/ParametricNeuralAmpModelerCore) (MIT).
+Native playback of `format: "pnam"`, `version: 1` files exported by [ParametricNAM-Training](https://github.com/Faverooo/ParametricNAM-Training) (A1 WaveNet with per-layer linear FiLM). The base WaveNet weights remain unchanged; each control update computes the affine scale and shift applied after convolution plus input mixer and before activation. Physical knob ranges/defaults and their model-domain mappings are retained. The model has one fixed size. Auto output mode recommends the optional exported `output_trim_db` as its default host playback gain; Raw bypasses the trim and explicit Calibrated/Normalized modes retain their normal semantics. Control changes are applied between audio blocks without a hypernetwork weight ramp. Existing PNAM and NAM formats are unaffected by this dispatch. Static baking/export of this format is not supported. The implementation is based on the publicly documented [reference trainer](https://github.com/Faverooo/ParametricNAM-Training/blob/HEAD/nam_param/variants.py) and [reference Core](https://github.com/Faverooo/ParametricNeuralAmpModelerCore) (MIT).

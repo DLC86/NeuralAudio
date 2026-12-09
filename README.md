@@ -77,10 +77,14 @@ For implementation details, see the [PNAM integration guide](PNAM.md) and
 ### 4. Metadata, calibration and output loudness
 
 - Adds `Raw`, `Calibrated`, `Normalized` and `Auto` output modes for
-  **all NeuralAudio models**, with **Auto as the default**. For parametric
-  models the selected output gain is applied **inside `Process()`**; for
-  static NAM/Keras models the host applies the gain returned by
-  `GetRecommendedOutputDBAdjustment()` as before. Do not apply it twice.
+  **all NeuralAudio models**, with **Auto as the default**. For static and
+  parametric models alike, the host applies the gain returned by
+  `GetRecommendedOutputDBAdjustment()` after `Process()`. Re-query it
+  after changing the output mode or Full/Lite selection.
+  **Migration:** previous versions applied PNAM output-mode gain inside
+  `Process()`; hosts relying on that behavior must now apply the returned
+  trim themselves, as they do for static models. Linear Volume remains
+  part of the model's internal processing.
 - Calibrated uses exported interface/output dBu metadata. Its output reference
   is captured when the model is loaded: changing the input calibration later
   adjusts drive, not output trim, even after switching output modes.

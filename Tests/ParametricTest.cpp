@@ -39,11 +39,12 @@ void TestFaveroPNAM(NeuralAudio::NeuralModelLoader& loader) {
             std::vector<float> in(64, .2f), out(64);
             model->Process(in.data(), out.data(), in.size());
             const float g = dial / 10;
-            const float gain = mode == OutputMode::Auto ? std::pow(10.f, .3f) : 1.f;
-            const float expected = gain * std::tanh((1 + .5f*g)*.2f + .25f*g + .1f);
+            const float trim = mode == OutputMode::Auto ? 6.f : 0.f;
+            Check(model->GetRecommendedOutputDBAdjustment() == trim, "Favero host trim");
+            const float expected = std::tanh((1 + .5f*g)*.2f + .25f*g + .1f);
             for (float v : out)
                 Check(std::isfinite(v) && std::abs(v - expected) < 4e-4f,
-                      "Favero preactivation FiLM parity mismatch");
+                      "Favero Process must not apply output trim");
         }
     }
     bool rejected = false;
@@ -427,20 +428,34 @@ int main(int argc, char** argv) {
             model->SetOutputMode(OutputMode::Normalized);
             Check(model->GetOutputGainDB() == 6,
                   "PNAM normalization drifted after input calibration");
-            // Check rendered audio, not just the gain calculation.
-            model->SetOutputMode(OutputMode::Raw);
-            model->Prewarm();
-            std::vector<float> raw(input.size()), normalized(input.size());
-            model->Process(input.data(), raw.data(), raw.size());
-            model->SetOutputMode(OutputMode::Normalized);
-            model->Prewarm();
-            model->Process(input.data(), normalized.data(), normalized.size());
-            const float gain = std::pow(10.0f, 6.0f / 20);
-            for (size_t i = 0; i < raw.size(); ++i)
-                Check(std::abs(normalized[i] - raw[i] * gain) < 2e-5, "Output mode not applied to audio");
-            model->SetOutputMode(OutputMode::Auto);
+            // All architectures expose the output trim to the host. Process()
+            // must render identical samples for all modes with the same input.
             const bool amp = std::string(gear) == "amp" || std::string(gear) == "PEDAL_AMP" ||
                 std::string(gear) == "amp_cab" || std::string(gear) == "amp_pedal_cab";
+            NeuralAudio::NeuralModel* generic = model.get();
+            generic->SetOutputMode(OutputMode::Raw);
+            model->Prewarm();
+            std::vector<float> raw(input.size()), rendered(input.size());
+            generic->Process(input.data(), raw.data(), raw.size());
+            for (auto mode : {OutputMode::Raw, OutputMode::Normalized, OutputMode::Calibrated, OutputMode::Auto}) {
+                generic->SetOutputMode(mode);
+                const float expectedDb = mode == OutputMode::Raw ? 0.f :
+                    (mode == OutputMode::Normalized || (mode == OutputMode::Auto && amp)) ? 6.f : -6.f;
+                const float recommendedDb = generic->GetRecommendedOutputDBAdjustment();
+                Check(recommendedDb == expectedDb && recommendedDb == model->GetOutputGainDB(),
+                      "Generic output API does not expose PNAM host trim");
+                model->Prewarm();
+                generic->Process(input.data(), rendered.data(), rendered.size());
+                const float gain = std::pow(10.f, recommendedDb / 20.f);
+                const float expectedGain = std::pow(10.f, expectedDb / 20.f);
+                for (size_t i = 0; i < raw.size(); ++i) {
+                    Check(std::abs(rendered[i] - raw[i]) < 2e-5,
+                          "Process unexpectedly applied output gain");
+                    rendered[i] *= gain;
+                    Check(std::abs(rendered[i] - raw[i] * expectedGain) < 2e-5,
+                          "Host output gain mismatch");
+                }
+            }
             Check(model->GetEffectiveOutputMode() == (amp ? OutputMode::Normalized : OutputMode::Calibrated), "Auto gear rule");
             for (const char* missing : {"output_level_dbu", "loudness"}) {
                 auto legacy = source;
@@ -478,8 +493,8 @@ int main(int argc, char** argv) {
             split["config"]["submodels"][1]["metadata"] = {{"loudness",-22}};
             auto model = Load(split, loader);
             model->SetOutputMode(OutputMode::Normalized);
-            Check(std::abs(model->GetOutputGainDB() - 4) < 1e-5f,
-                  "PNAM Full child loudness ignored");
+            Check(std::abs(model->GetRecommendedOutputDBAdjustment() - 4) < 1e-5f,
+                  "PNAM Full child loudness ignored by host API");
             Check(model->IsQualityChangeRealtimeSafe(0.5f), "Boundary remains Full");
             Check(!model->IsQualityChangeRealtimeSafe(std::nextafter(0.5f, 0.f)), "Below boundary changes size");
             model->SetQualityScaleFactor(0.5f);
@@ -490,8 +505,8 @@ int main(int argc, char** argv) {
             Check(model->GetQualityScaleFactor() == below &&
                   model->IsQualityChangeRealtimeSafe(0.f) &&
                   !model->IsQualityChangeRealtimeSafe(0.5f), "Lite factor and realtime query must agree");
-            Check(std::abs(model->GetOutputGainDB() - 6) < 1e-5f,
-                  "PNAM Lite child loudness ignored after quality switch");
+            Check(std::abs(model->GetRecommendedOutputDBAdjustment() - 6) < 1e-5f,
+                  "PNAM Lite child loudness ignored by host API after quality switch");
             model->SetAudioInputLevelDBu(24);
             Check(std::abs(model->GetRecommendedInputDBAdjustment() - 6) < 1e-5f,
                   "PNAM input calibration did not use outer metadata");

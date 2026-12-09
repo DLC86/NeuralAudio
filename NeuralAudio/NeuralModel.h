@@ -132,8 +132,7 @@ namespace NeuralAudio
 			return effective;
 		}
 
-		// The host applies this trim for static models; PNAM applies it in
-		// Process() and deliberately returns 0 to prevent double gain.
+		// The host applies this trim for all model architectures after Process().
 		virtual float GetRecommendedOutputDBAdjustment()
 		{
 			switch (GetEffectiveOutputMode()) {

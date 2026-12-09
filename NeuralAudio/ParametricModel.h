@@ -44,8 +44,8 @@ public:
     void SetAudioInputLevelDBu(float level) override;
     float GetOutputGainDB() const;
     float GetRecommendedInputDBAdjustment() override;
-    // Output gain is already applied by Process; prevents legacy hosts applying it twice.
-    float GetRecommendedOutputDBAdjustment() override { return 0; }
+    // As with static models, the host applies this trim after Process().
+    float GetRecommendedOutputDBAdjustment() override { return GetOutputGainDB(); }
 
     EModelLoadMode GetLoadMode() override { return EModelLoadMode::NAMCore; }
     bool HasQualityScaling() override;

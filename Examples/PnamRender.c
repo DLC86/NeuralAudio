@@ -1,4 +1,5 @@
 #include "NeuralAudioCAPI/NeuralAudioCApi.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,7 @@ int main(int argc, char** argv) {
     if (argc != 2) { fprintf(stderr, "Usage: pnam_render <model.pnam>\n"); return 1; }
     NeuralModelLoader* loader = CreateLoader();
     SetDefaultMaxAudioBufferSize(loader, 128);
+    SetAudioInputLevelDBu(loader, 12.0f); // output reference at model load
     NeuralModel* model = CreateModelFromFileUtf8(loader, argv[1]);
     if (!model || !IsParametric(model)) { DeleteModel(model); DeleteLoader(loader); return 2; }
     const size_t count = PnamGetControlCount(model);
@@ -46,10 +48,15 @@ int main(int argc, char** argv) {
     printf("Requested mode: %d; effective mode: %d; sample rate: %g\n",
            PnamGetOutputMode(model), PnamGetEffectiveOutputMode(model), GetSampleRate(model));
     // Replace these buffers with the mono audio buffers provided by your hardware.
-    // Apply GetRecommendedInputDBAdjustment() in the host if input calibration is enabled.
-    // Process already applies the selected output mode; do not apply it a second time.
+    // Apply both corrections in the host, exactly as with static models.
+    // Re-query output gain after changing mode or Full/Lite.
     float input[128] = {0}, output[128];
+    const float inputGain = powf(10.0f, GetRecommendedInputDBAdjustment(model) / 20.0f);
+    const float outputGain = powf(10.0f, GetRecommendedOutputDBAdjustment(model) / 20.0f);
+    Require(isfinite(inputGain) && isfinite(outputGain), "Invalid host gain");
+    for (size_t i = 0; i < 128; ++i) input[i] *= inputGain;
     Process(model, input, output, 128);
+    for (size_t i = 0; i < 128; ++i) output[i] *= outputGain;
     free(values);
     DeleteModel(model);
     DeleteLoader(loader);

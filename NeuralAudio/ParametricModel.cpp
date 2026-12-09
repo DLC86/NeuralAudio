@@ -100,7 +100,7 @@ struct ParametricModel::Impl
     size_t active = 0;
     float qualityFactor = 1.0f;
     int blockSize = 128;
-    float outputReferenceLevel = 12, outputGain = 1;
+    float outputReferenceLevel = 12, recommendedOutputGainDb = 0;
     std::optional<float> faveroTrimDb;
     OutputMode requested = OutputMode::Auto;
     OutputMode effective = OutputMode::Raw;
@@ -152,8 +152,12 @@ struct ParametricModel::Impl
         if ((effective == OutputMode::Calibrated && !HasNumber("output_level_dbu")) ||
             (effective == OutputMode::Normalized && !HasLoudness()))
             effective = OutputMode::Raw;
-        outputGain = std::pow(10.0f, GainDB() / 20.0f);
-        if (!std::isfinite(outputGain)) { effective = OutputMode::Raw; outputGain = 1; }
+        recommendedOutputGainDb = GainDB();
+        if (!std::isfinite(recommendedOutputGainDb) ||
+            !std::isfinite(std::pow(10.0f, recommendedOutputGainDb / 20.0f))) {
+            effective = OutputMode::Raw;
+            recommendedOutputGainDb = 0;
+        }
     }
 };
 
@@ -402,7 +406,7 @@ void ParametricModel::SetAudioInputLevelDBu(float value)
     NeuralModel::SetAudioInputLevelDBu(value);
     // Output-mode gain remains referenced to the calibration at model load.
 }
-float ParametricModel::GetOutputGainDB() const { return impl->GainDB(); }
+float ParametricModel::GetOutputGainDB() const { return impl->recommendedOutputGainDb; }
 float ParametricModel::GetRecommendedInputDBAdjustment()
 {
     return HasInputCalibration() ? NeuralModel::GetRecommendedInputDBAdjustment() : 0;
@@ -462,10 +466,9 @@ void ParametricModel::Process(const float* input, float* output, size_t samples)
             for (int i=0;i<count;++i) {
                 impl->volumeCurrent += impl->volumeAlpha*(impl->volumeTarget-impl->volumeCurrent);
                 if (std::abs(impl->volumeTarget-impl->volumeCurrent)<1e-9) impl->volumeCurrent=impl->volumeTarget;
-                output[i] *= static_cast<float>(impl->volumeCurrent)*impl->outputGain;
+                output[i] *= static_cast<float>(impl->volumeCurrent);
             }
-        } else if (impl->outputGain != 1)
-            for (int i = 0; i < count; ++i) output[i] *= impl->outputGain;
+        }
         if (impl->smoothers[branch])
             impl->updateCooldown[branch] =
                 std::max(0, impl->updateCooldown[branch] - count);
