@@ -449,20 +449,21 @@ void ParametricModel::PrepareControlValues(std::span<const float> values, Prepar
     out.ready = true;
 }
 
-void ParametricModel::CommitPrepared(const PreparedControls& p)
+bool ParametricModel::CommitPrepared(const PreparedControls& p) noexcept
 {
     // SetControlValues' effect, with the hypernetwork output carried along: no allocation
-    // (same sizes), no hypernetwork on this thread.
+    // (same sizes), no hypernetwork on this thread. Every check comes before any change, and
+    // a rejection returns false instead of throwing: this runs on the audio thread.
     if (!p.ready || p.modelSignature != impl->modelSignature ||
         p.display.size() != impl->specs.size() ||
         p.native.size() != impl->values.size() || p.neural.size() != impl->neuralValues.size())
-        throw std::invalid_argument("PNAM prepared controls of another model or not prepared");
+        return false; // another model, or not prepared
     if (p.branch != impl->active)
-        throw std::invalid_argument("PNAM prepared controls of another quality; prepare again");
+        return false; // another quality: prepare again
     const auto* pre = dynamic_cast<const nam::IPrecomputedConditioning*>(impl->models[p.branch].get());
     if (p.conditioned != (pre != nullptr) ||
         (pre && p.weights.size() != impl->preparedWeights[p.branch].size()))
-        throw std::invalid_argument("PNAM prepared conditioning layout mismatch");
+        return false; // conditioning layout mismatch
 
     const bool changed = !std::equal(p.neural.begin(), p.neural.end(), impl->neuralValues.begin());
     if (changed)
@@ -495,6 +496,7 @@ void ParametricModel::CommitPrepared(const PreparedControls& p)
         impl->volumeTarget = p.volumeTarget;
     if (!impl->displayToNative.empty())
         std::copy(p.display.begin(), p.display.end(), impl->displayValues.begin());
+    return true;
 }
 #endif
 void ParametricModel::SetWeightUpdateIntervalMs(const float ms)

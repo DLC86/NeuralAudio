@@ -58,9 +58,12 @@ public:
     // copy of a 2x oversampled network) may take it too, at the same quality.
     // Model loads, quality changes, and MakePreparedControls must not overlap
     // preparation. Prepare again after a quality change. Host owns publication.
+    // CommitPrepared never throws (it runs on the audio thread): it returns false, changing
+    // nothing, for an object that is not prepared, comes from another model or from another
+    // quality; prepare again then.
     PreparedControls MakePreparedControls() const;
     void PrepareControlValues(std::span<const float> values, PreparedControls& out) const;
-    void CommitPrepared(const PreparedControls& prepared);
+    [[nodiscard]] bool CommitPrepared(const PreparedControls& prepared) noexcept;
 #endif
     // Independent, model-sample-time cadence and ramp (milliseconds). Both
     // default to 100 ms. HyperWaveNet uses linear per-sample coefficient ramps.

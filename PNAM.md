@@ -182,7 +182,8 @@ own lock-free scheme (e.g. a triple buffer). One prepared object may be committe
 several models loaded from the same file, such as the two copies of a 2x oversampled
 network, provided both copies have the same model content and quality. Prepared objects
 are opaque; an unprepared object, a different model signature, or a stale quality is
-rejected before changing the target. Model identity is a deterministic fingerprint of the
+rejected before changing the target: `CommitPrepared` returns `false` and the host prepares
+again. It never throws, since it runs on the audio thread. Model identity is a deterministic fingerprint of the
 loaded JSON, checked without hashing on the audio thread. Size, model reload and quality
 changes stay offline and must not overlap preparation: prepare again after one. Networks without
 a hypernetwork (e.g. ConcatWaveNet) take the commit and evaluate as before.

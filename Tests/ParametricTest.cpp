@@ -408,9 +408,10 @@ void TestPreparedControls(const std::filesystem::path& dir, NeuralAudio::NeuralM
                     prepared->PrepareControlValues(values, staging);
                     {
                         PreparedAllocationProbe probe;
-                        prepared->CommitPrepared(staging);
-                        twin->CommitPrepared(staging);
+                        const bool taken = prepared->CommitPrepared(staging);
+                        const bool twinTaken = twin->CommitPrepared(staging);
                         Check(probe.finish() == 0, "CommitPrepared performed a C++ heap allocation");
+                        Check(taken && twinTaken, "CommitPrepared refused a valid preparation");
                     }
                     ++changes;
                 }
@@ -451,18 +452,18 @@ void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::Neural
     auto staging = prepared->MakePreparedControls();
     std::vector<float> values(prepared->GetControlValues().begin(), prepared->GetControlValues().end());
     values[0] = prepared->GetControls()[0].maximum;
-    auto reject = [](auto&& action) {
-        try { action(); } catch (const std::invalid_argument&) { return true; }
-        return false;
-    };
-    Check(reject([&]{ prepared->CommitPrepared(staging); }), "Unprepared object was accepted");
+    // A rejection returns false (CommitPrepared runs on the audio thread: it never throws).
+    Check(!prepared->CommitPrepared(staging), "Unprepared object was accepted");
     prepared->PrepareControlValues(values, staging);
     auto different = source;
     different["weights"][0] = different["weights"][0].get<float>() + .1f;
     auto wrong = Load(different, loader);
-    Check(reject([&]{ wrong->CommitPrepared(staging); }), "Different model accepted prepared weights");
+    const std::vector<float> before(wrong->GetControlValues().begin(), wrong->GetControlValues().end());
+    Check(!wrong->CommitPrepared(staging), "Different model accepted prepared weights");
+    Check(std::equal(before.begin(), before.end(), wrong->GetControlValues().begin()),
+          "A rejected commit changed the controls");
     direct->SetControlValues(values);
-    prepared->CommitPrepared(staging);
+    Check(prepared->CommitPrepared(staging), "Prepared Full commit refused");
     std::vector<float> in(512, .1f), a(512), b(512);
     direct->Process(in.data(), a.data(), in.size());
     prepared->Process(in.data(), b.data(), in.size());
@@ -470,9 +471,9 @@ void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::Neural
     // The Lite branch is still pending, but the shared controls have not changed.
     direct->SetQualityScaleFactor(0.f);
     prepared->SetQualityScaleFactor(0.f);
-    Check(reject([&]{ prepared->CommitPrepared(staging); }), "Wrong-quality preparation was accepted");
+    Check(!prepared->CommitPrepared(staging), "Wrong-quality preparation was accepted");
     prepared->PrepareControlValues(values, staging);
-    prepared->CommitPrepared(staging);
+    Check(prepared->CommitPrepared(staging), "Prepared Lite commit refused");
     direct->Process(in.data(), a.data(), in.size());
     prepared->Process(in.data(), b.data(), in.size());
     Check(a == b, "Prepared Lite after quality switch differs");
@@ -510,7 +511,7 @@ void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::Neural
     Check(equal, "Concurrent preparation altered audio before commit");
     values[0] = prepared->GetControls()[0].minimum;
     direct->SetControlValues(values);
-    prepared->CommitPrepared(staging);
+    Check(prepared->CommitPrepared(staging), "Concurrent preparation commit refused");
     for (int i=0; i<12; ++i) {
         direct->Process(in.data(), a.data(), in.size());
         prepared->Process(in.data(), b.data(), in.size());
