@@ -315,6 +315,7 @@ void TestSwitchOptionIndices(const std::filesystem::path& dir,
 #include <atomic>
 #include <thread>
 #include <exception>
+#include "PreparedAllocationProbe.h"
 
 // A FiLMA2 model with arbitrary small weights (deterministic), for the FiLM side of
 // PrepareControlValues: two controls, Gain (continuous) and Mode (two-position switch).
@@ -405,14 +406,22 @@ void TestPreparedControls(const std::filesystem::path& dir, NeuralAudio::NeuralM
                                              : (values[k] == s.maximum ? s.minimum : s.maximum);
                     direct->SetControlValues(values);
                     prepared->PrepareControlValues(values, staging);
-                    prepared->CommitPrepared(staging);
-                    twin->CommitPrepared(staging);
+                    {
+                        PreparedAllocationProbe probe;
+                        prepared->CommitPrepared(staging);
+                        twin->CommitPrepared(staging);
+                        Check(probe.finish() == 0, "CommitPrepared performed a C++ heap allocation");
+                    }
                     ++changes;
                 }
                 const size_t count = std::min(block, n - pos);
                 direct->Process(input.data() + pos, a.data() + pos, count);
-                prepared->Process(input.data() + pos, b.data() + pos, count);
-                twin->Process(input.data() + pos, c.data() + pos, count);
+                {
+                    PreparedAllocationProbe probe;
+                    prepared->Process(input.data() + pos, b.data() + pos, count);
+                    twin->Process(input.data() + pos, c.data() + pos, count);
+                    Check(probe.finish() == 0, "Prepared audio path performed a C++ heap allocation");
+                }
             }
             bool moving = false;
             for (size_t i = 0; i < n; ++i) {

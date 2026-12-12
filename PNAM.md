@@ -186,6 +186,10 @@ rejected before changing the target. Model identity is a deterministic fingerpri
 loaded JSON, checked without hashing on the audio thread. Size, model reload and quality
 changes stay offline and must not overlap preparation: prepare again after one. Networks without
 a hypernetwork (e.g. ConcatWaveNet) take the commit and evaluate as before.
+The regression suite exercises actual Full/Lite selection, Linear Volume, reordered
+controls, cross-model rejection, quality changes, concurrent preparation, and checks
+for C++ allocations during commit and processing (including aligned new; direct malloc
+is not intercepted). CI builds and tests both OFF and ON on all four target platforms.
 The option compiles `PNAM_PRECOMPUTED_CONDITIONING=1` into the `NeuralAudio` target
 (public) and applies `patches/apply-precomputed-conditioning.py` to the pinned core.
 
