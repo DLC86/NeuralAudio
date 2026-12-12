@@ -200,6 +200,32 @@ if(BUILD_NAMCORE AND BUILD_PNAM)
     message(STATUS "${PNAM_A2_OUTPUT}")
 endif()
 
+# Clang in the MSVC ABI defines _MSC_VER but, unlike cl.exe, requires the
+# AVX2/FMA target attribute on each intrinsic-using function. Keep the CPU
+# detection and scalar/NEON paths at the baseline ISA: enabling /arch:AVX2
+# globally would defeat the core's runtime dispatch on older x86 CPUs.
+# Apply this compatibility fix to the pinned core even when PNAM is disabled.
+if(BUILD_NAMCORE AND NAM_ENABLE_A2_FAST AND MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(A2_SIMD_HEADER "${CMAKE_CURRENT_LIST_DIR}/../deps/NeuralAmpModelerCore/NAM/wavenet/a2_simd.h")
+    if(EXISTS "${A2_SIMD_HEADER}")
+        file(READ "${A2_SIMD_HEADER}" A2_SIMD_SOURCE)
+        set(A2_SIMD_OLD [=[#include <intrin.h>
+#define NAM_A2_TURBO_TARGET __declspec(noinline)]=])
+        set(A2_SIMD_NEW [=[#include <intrin.h>
+#if defined(__clang__)
+#define NAM_A2_TURBO_TARGET __attribute__((target("avx2,fma"), noinline))
+#else
+#define NAM_A2_TURBO_TARGET __declspec(noinline)
+#endif]=])
+        string(FIND "${A2_SIMD_SOURCE}" "${A2_SIMD_OLD}" A2_SIMD_OFFSET)
+        if(NOT A2_SIMD_OFFSET EQUAL -1)
+            string(REPLACE "${A2_SIMD_OLD}" "${A2_SIMD_NEW}" A2_SIMD_SOURCE "${A2_SIMD_SOURCE}")
+            file(WRITE "${A2_SIMD_HEADER}" "${A2_SIMD_SOURCE}")
+            message(STATUS "Fixed A2 AVX2/FMA function attributes for ClangCL")
+        endif()
+    endif()
+endif()
+
 if(BUILD_NAMCORE)
     file(GLOB NAM_SOURCES CONFIGURE_DEPENDS
         ../deps/NeuralAmpModelerCore/NAM/*.cpp
