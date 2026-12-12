@@ -310,6 +310,215 @@ void TestSwitchOptionIndices(const std::filesystem::path& dir,
     Check(rejected,"Duplicate switch index_sw was accepted");
 }
 
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+#include <cstdint>
+#include <atomic>
+#include <thread>
+#include <exception>
+#include "PreparedAllocationProbe.h"
+
+// A FiLMA2 model with arbitrary small weights (deterministic), for the FiLM side of
+// PrepareControlValues: two controls, Gain (continuous) and Mode (two-position switch).
+nlohmann::json SyntheticFilmA2(int channels, bool neural) {
+    constexpr int layers = 23, encoded = 3; // A2's layer count; Gain + one-hot of two positions
+    const int width = 2 * layers * channels; // [layer][channel][gamma_delta, beta]
+    const size_t base = channels == 3 ? 1871 : 12146;
+    const int in = neural ? 16 : encoded;
+    // Hypernetwork::SerializedStateCount: trunk, final layer, then a zero anchor of `width`.
+    const size_t state = (neural ? 16 * encoded + 16 : 0) + width * in + width + width;
+    std::vector<float> weights(base + state, 0.f);
+    uint32_t seed = 12345u + static_cast<uint32_t>(channels) * 7u + (neural ? 1u : 0u);
+    auto next = [&seed] { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 8388608.f - 1.f; };
+    for (size_t i = 0; i < base; ++i) weights[i] = .05f * next();
+    for (size_t i = base; i < weights.size() - static_cast<size_t>(width); ++i) weights[i] = .1f * next();
+    const nlohmann::json layer = {
+        {"input_size", 1}, {"condition_size", 1}, {"channels", channels}, {"bottleneck", channels},
+        // A2's fixed topology (nam::wavenet::a2_fast::kKernelSizes / kDilations)
+        {"kernel_sizes", {6,6,6,6,6,6,6,6,6,6,6,6,6,6,15,15,6,6,6,6,6,6,6}},
+        {"dilations", {1,3,7,17,41,101,239,1,3,7,17,41,101,239,1,13,1,3,7,17,41,101,239}},
+        {"activation", std::vector<nlohmann::json>(layers, {{"type", "LeakyReLU"}, {"negative_slope", .01}})},
+        {"gating_mode", std::vector<std::string>(layers, "none")},
+        {"head", {{"out_channels", 1}, {"kernel_size", 16}, {"bias", true}}},
+        {"layer1x1", {{"active", true}, {"groups", 1}}}};
+    const auto params = nlohmann::json::array({
+        {{"name", "Gain"}, {"min", 0}, {"max", 10}, {"default", 5}, {"type", "continuous"}},
+        {{"name", "Mode"}, {"min", 0}, {"max", 1}, {"default", 0}, {"type", "switch"}, {"enum_names", {"A", "B"}}}});
+    return {{"architecture", "FiLMA2"}, {"version", "1.0.0"}, {"sample_rate", 48000},
+            {"metadata", nlohmann::json::object()},
+            {"config", {{"head_scale", 1}, {"layers", nlohmann::json::array({layer})}, {"params", params},
+                        {"film", {{"conditioning", neural ? "neural" : "linear"}}}}},
+            {"weights", weights}};
+}
+
+// PrepareControlValues + CommitPrepared must play exactly what SetControlValues plays, on the
+// model that prepared the values and on a second copy that only takes the commit (2x oversampling).
+void TestPreparedControls(const std::filesystem::path& dir, NeuralAudio::NeuralModelLoader& loader) {
+    std::vector<std::pair<std::string, nlohmann::json>> sources;
+    for (const char* file : {"hyper_a2_low_rank.nam", "hyper_a2_full.nam", "switch_a2.nam", "switch_concat.nam"})
+        sources.emplace_back(file, Read(dir / file));
+    for (int channels : {3, 8})
+        for (bool neural : {false, true})
+            sources.emplace_back(std::string("FiLMA2 ") + std::to_string(channels) + (neural ? " neural" : " linear"),
+                                 SyntheticFilmA2(channels, neural));
+    auto indexed = Read(dir / "hyper_a2_low_rank.nam");
+    indexed["architecture"] = "ParametricSlimmableContainer";
+    indexed["extensions"]["linear_volume"] = {
+        {"schema_version",1},{"name","Volume"},{"index",1},
+        {"min",0.},{"max",10.},{"default",5.},{"interpolation","pchip"},
+        {"points",{{0.,0.},{10.,1.}}},
+        {"segments",{{{"left",0.},{"right",10.},{"coefficients",{0.,0.,.1,0.}}}}}};
+    auto& params = indexed["config"]["params"];
+    params[0]["index"] = 2;
+    params[1]["index"] = 0;
+    params[1]["options"] = nlohmann::json::array({
+        {{"name","Off"},{"value",0},{"index_sw",1}},
+        {{"name","On"},{"value",1},{"index_sw",0}}});
+    for (auto& child : indexed["config"]["submodels"])
+        child["config"]["params"] = params;
+    sources.emplace_back("Indexed controls and Linear Volume", indexed);
+    for (const auto& [name, source] : sources) {
+        for (bool lite : {false, true}) {
+            auto direct = Load(source, loader);
+            auto prepared = Load(source, loader);
+            auto twin = Load(source, loader);
+            for (auto* p : {direct.get(), prepared.get(), twin.get()}) {
+                p->SetOutputMode(OutputMode::Raw);
+                p->SetQualityScaleFactor(lite ? 0.0f : 1.0f);
+                if (p->HasQualityScaling())
+                    Check(p->IsQualityChangeRealtimeSafe(lite ? 0.0f : 1.0f) &&
+                          !p->IsQualityChangeRealtimeSafe(lite ? 1.0f : 0.0f),
+                          "Prepared controls test did not select the intended quality");
+                p->Prewarm();
+            }
+            const auto& specs = direct->GetControls();
+            auto staging = prepared->MakePreparedControls();
+            std::vector<float> values(direct->GetControlValues().begin(), direct->GetControlValues().end());
+            const size_t n = 48000, block = 64;
+            std::vector<float> input(n), a(n), b(n), c(n);
+            for (size_t i = 0; i < n; ++i)
+                input[i] = 0.2f * std::sin(static_cast<float>(i) * 0.031f);
+            size_t changes = 0;
+            for (size_t pos = 0, step = 0; pos < n; pos += block, ++step) {
+                if (step % 37 == 5) { // changes every ~50 ms: inside ramps and update windows
+                    const size_t k = (step / 37) % values.size();
+                    const auto& s = specs[k];
+                    values[k] = s.IsSwitch() ? static_cast<float>(s.positionValues[(step / 37) % s.positionValues.size()])
+                                             : (values[k] == s.maximum ? s.minimum : s.maximum);
+                    direct->SetControlValues(values);
+                    prepared->PrepareControlValues(values, staging);
+                    {
+                        PreparedAllocationProbe probe;
+                        const bool taken = prepared->CommitPrepared(staging);
+                        const bool twinTaken = twin->CommitPrepared(staging);
+                        Check(probe.finish() == 0, "CommitPrepared performed a C++ heap allocation");
+                        Check(taken && twinTaken, "CommitPrepared refused a valid preparation");
+                    }
+                    ++changes;
+                }
+                const size_t count = std::min(block, n - pos);
+                direct->Process(input.data() + pos, a.data() + pos, count);
+                {
+                    PreparedAllocationProbe probe;
+                    prepared->Process(input.data() + pos, b.data() + pos, count);
+                    twin->Process(input.data() + pos, c.data() + pos, count);
+                    Check(probe.finish() == 0, "Prepared audio path performed a C++ heap allocation");
+                }
+            }
+            bool moving = false;
+            for (size_t i = 0; i < n; ++i) {
+                Check(std::isfinite(a[i]), "Prepared controls test model produced a non-finite sample");
+                if (a[i] != b[i] || a[i] != c[i]) {
+                    std::cerr << name << (lite ? " (lite)" : "") << ": sample " << i << " " << a[i] << " "
+                              << b[i] << " " << c[i] << "\n";
+                    Check(false, "Prepared controls differ from SetControlValues");
+                }
+                moving |= a[i] != a[0];
+            }
+            Check(changes > 20 && moving, "Prepared controls test played nothing");
+            Check(std::equal(values.begin(), values.end(), prepared->GetControlValues().begin()),
+                  "Prepared controls not reported by GetControlValues");
+        }
+    }
+}
+
+void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::NeuralModelLoader& loader) {
+    auto source = Read(dir / "hyper_a2_low_rank.nam");
+    auto direct = Load(source, loader), prepared = Load(source, loader);
+    for (auto* p : {direct.get(), prepared.get()}) {
+        p->SetOutputMode(OutputMode::Raw);
+        p->SetQualityScaleFactor(1.f);
+        p->Prewarm();
+    }
+    auto staging = prepared->MakePreparedControls();
+    std::vector<float> values(prepared->GetControlValues().begin(), prepared->GetControlValues().end());
+    values[0] = prepared->GetControls()[0].maximum;
+    // A rejection returns false (CommitPrepared runs on the audio thread: it never throws).
+    Check(!prepared->CommitPrepared(staging), "Unprepared object was accepted");
+    prepared->PrepareControlValues(values, staging);
+    auto different = source;
+    different["weights"][0] = different["weights"][0].get<float>() + .1f;
+    auto wrong = Load(different, loader);
+    const std::vector<float> before(wrong->GetControlValues().begin(), wrong->GetControlValues().end());
+    Check(!wrong->CommitPrepared(staging), "Different model accepted prepared weights");
+    Check(std::equal(before.begin(), before.end(), wrong->GetControlValues().begin()),
+          "A rejected commit changed the controls");
+    direct->SetControlValues(values);
+    Check(prepared->CommitPrepared(staging), "Prepared Full commit refused");
+    std::vector<float> in(512, .1f), a(512), b(512);
+    direct->Process(in.data(), a.data(), in.size());
+    prepared->Process(in.data(), b.data(), in.size());
+    Check(a == b, "Prepared Full audio differs");
+    // The Lite branch is still pending, but the shared controls have not changed.
+    direct->SetQualityScaleFactor(0.f);
+    prepared->SetQualityScaleFactor(0.f);
+    Check(!prepared->CommitPrepared(staging), "Wrong-quality preparation was accepted");
+    prepared->PrepareControlValues(values, staging);
+    Check(prepared->CommitPrepared(staging), "Prepared Lite commit refused");
+    direct->Process(in.data(), a.data(), in.size());
+    prepared->Process(in.data(), b.data(), in.size());
+    Check(a == b, "Prepared Lite after quality switch differs");
+
+    // Prepare repeatedly on a real control thread while audio runs. No staging
+    // publication until join, so the audio must remain identical to the reference.
+    std::atomic<bool> start{false};
+    std::exception_ptr error;
+    // Apple libc++ in the macOS CI does not expose std::jthread.
+    // Use std::thread and explicitly join even if the render throws.
+    std::thread worker([&]{
+        try {
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            auto next = values;
+            for (int i = 0; i < 128; ++i) {
+                next[0] = i % 2 ? prepared->GetControls()[0].minimum : prepared->GetControls()[0].maximum;
+                prepared->PrepareControlValues(next, staging);
+            }
+        } catch (...) { error = std::current_exception(); }
+    });
+    start.store(true, std::memory_order_release);
+    bool equal = true;
+    try {
+        for (int i=0; i<128; ++i) {
+            direct->Process(in.data(), a.data(), in.size());
+            prepared->Process(in.data(), b.data(), in.size());
+            equal &= a == b;
+        }
+    } catch (...) {
+        worker.join();
+        throw;
+    }
+    worker.join();
+    if (error) std::rethrow_exception(error);
+    Check(equal, "Concurrent preparation altered audio before commit");
+    values[0] = prepared->GetControls()[0].minimum;
+    direct->SetControlValues(values);
+    Check(prepared->CommitPrepared(staging), "Concurrent preparation commit refused");
+    for (int i=0; i<12; ++i) {
+        direct->Process(in.data(), a.data(), in.size());
+        prepared->Process(in.data(), b.data(), in.size());
+        Check(a == b, "Concurrent preparation produced different committed audio");
+    }
+}
+#endif
 int main(int argc, char** argv) {
     try {
         Check(argc == 2, "Usage: pnam_test <fixtures>");
@@ -321,6 +530,10 @@ int main(int argc, char** argv) {
         TestFaveroPNAM(loader);
         TestSwitchOptionIndices(dir, loader);
         TestLinearKernelWeightSmoothing(dir, loader);
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+        TestPreparedControls(dir, loader);
+        TestPreparedContracts(dir, loader);
+#endif
         loader.SetDefaultMaxAudioBufferSize(257);
         TestOutputVolume(Read(dir/"hyper_a2_low_rank.nam"),loader);
         {

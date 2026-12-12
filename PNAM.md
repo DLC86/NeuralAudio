@@ -165,6 +165,35 @@ relative residual -114.1 dB on synthetic fixtures) and substantially
 lower callback time during continuous control movement on Linux x86-64.
 Real capture listening remains advisable for each host/hardware platform.
 
+### Optional: hypernetwork off the audio thread
+
+Off by default; build with `-DPNAM_PRECOMPUTED_CONDITIONING=ON` to enable it. With the
+option off nothing is patched or compiled and the runtime is exactly as described above.
+
+`SetControlValues()` evaluates the hypernetwork inside a later `Process()`, on the
+audio thread. With the option on, a host can move that evaluation to a control thread:
+`MakePreparedControls()` once, then for each change `PrepareControlValues(values, prepared)`
+on the control thread (validation, display mapping and the active network's hypernetwork,
+for HyperA2 and FiLMA2 networks) and `CommitPrepared(prepared)` between `Process()` calls
+(copies only, no allocation). The audio is identical to `SetControlValues()`, sample for
+sample (`TestPreparedControls`). `PrepareControlValues` may overlap `Process()` but not
+another `PrepareControlValues` on the same model; the host hands the result over with its
+own lock-free scheme (e.g. a triple buffer). One prepared object may be committed to
+several models loaded from the same file, such as the two copies of a 2x oversampled
+network, provided both copies have the same model content and quality. Prepared objects
+are opaque; an unprepared object, a different model signature, or a stale quality is
+rejected before changing the target: `CommitPrepared` returns `false` and the host prepares
+again. It never throws, since it runs on the audio thread. Model identity is a deterministic fingerprint of the
+loaded JSON, checked without hashing on the audio thread. Size, model reload and quality
+changes stay offline and must not overlap preparation: prepare again after one. Networks without
+a hypernetwork (e.g. ConcatWaveNet) take the commit and evaluate as before.
+The regression suite exercises actual Full/Lite selection, Linear Volume, reordered
+controls, cross-model rejection, quality changes, concurrent preparation, and checks
+for C++ allocations during commit and processing (including aligned new; direct malloc
+is not intercepted). CI builds and tests both OFF and ON on all four target platforms.
+The option compiles `PNAM_PRECOMPUTED_CONDITIONING=1` into the `NeuralAudio` target
+(public) and applies `patches/apply-precomputed-conditioning.py` to the pinned core.
+
 ## Output modes and calibration
 
 For both static and parametric models, the host applies the recommended

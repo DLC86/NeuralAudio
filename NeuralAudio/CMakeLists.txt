@@ -198,6 +198,20 @@ if(BUILD_NAMCORE AND BUILD_PNAM)
         message(FATAL_ERROR "PNAM A2 fast-kernel smoothing patch failed: ${PNAM_A2_ERROR}")
     endif()
     message(STATUS "${PNAM_A2_OUTPUT}")
+    # Optional, off by default: ParametricModel::PrepareControlValues/CommitPrepared, for hosts
+    # that run the hypernetwork on a control thread (PNAM.md). Off, nothing is patched or compiled.
+    option(PNAM_PRECOMPUTED_CONDITIONING "Let hosts run the PNAM hypernetwork off the audio thread" OFF)
+    if(PNAM_PRECOMPUTED_CONDITIONING)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../patches/apply-precomputed-conditioning.py"
+                    "${PNAM_CORE_PATH}"
+            RESULT_VARIABLE PNAM_PRE_RESULT
+            OUTPUT_VARIABLE PNAM_PRE_OUTPUT ERROR_VARIABLE PNAM_PRE_ERROR)
+        if(NOT PNAM_PRE_RESULT EQUAL 0)
+            message(FATAL_ERROR "PNAM precomputed-conditioning patch failed: ${PNAM_PRE_ERROR}")
+        endif()
+        message(STATUS "${PNAM_PRE_OUTPUT}")
+    endif()
 endif()
 
 # Clang in the MSVC ABI defines _MSC_VER but, unlike cl.exe, requires the
@@ -246,6 +260,9 @@ target_compile_features(NeuralAudio PUBLIC cxx_std_20)
 target_compile_definitions(NeuralAudio PRIVATE EIGEN_MPL2_ONLY=1 EIGEN_NO_DEBUG=1)
 if(BUILD_PNAM)
     target_compile_definitions(NeuralAudio PUBLIC BUILD_PNAM=1)
+    if(PNAM_PRECOMPUTED_CONDITIONING)
+        target_compile_definitions(NeuralAudio PUBLIC PNAM_PRECOMPUTED_CONDITIONING=1)
+    endif()
 endif()
 
 target_include_directories(NeuralAudio PUBLIC ..)
