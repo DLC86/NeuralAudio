@@ -481,7 +481,9 @@ void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::Neural
     // publication until join, so the audio must remain identical to the reference.
     std::atomic<bool> start{false};
     std::exception_ptr error;
-    std::jthread worker([&]{
+    // Apple libc++ in the macOS CI does not expose std::jthread.
+    // Use std::thread and explicitly join even if the render throws.
+    std::thread worker([&]{
         try {
             while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
             auto next = values;
@@ -493,10 +495,15 @@ void TestPreparedContracts(const std::filesystem::path& dir, NeuralAudio::Neural
     });
     start.store(true, std::memory_order_release);
     bool equal = true;
-    for (int i=0; i<128; ++i) {
-        direct->Process(in.data(), a.data(), in.size());
-        prepared->Process(in.data(), b.data(), in.size());
-        equal &= a == b;
+    try {
+        for (int i=0; i<128; ++i) {
+            direct->Process(in.data(), a.data(), in.size());
+            prepared->Process(in.data(), b.data(), in.size());
+            equal &= a == b;
+        }
+    } catch (...) {
+        worker.join();
+        throw;
     }
     worker.join();
     if (error) std::rethrow_exception(error);
