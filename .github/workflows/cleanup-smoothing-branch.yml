@@ -1,4 +1,4 @@
-name: Remove merged smoothing experiment branch
+name: Remove merged precomputed conditioning branch
 on:
   push:
     branches: [main]
@@ -13,18 +13,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Remove feature branch only after its history is on main
+      - name: Remove integration branch only after its history is on main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          branch='feature/direct-kernel-smoothing-100ms'
+          branch='integration/precomputed-conditioning'
           if ! gh api "repos/$GH_REPO/git/ref/heads/$branch" > /tmp/feature.json 2>/dev/null; then
             echo "Already removed $branch"
             exit 0
           fi
           sha=$(python3 -c 'import json;print(json.load(open("/tmp/feature.json"))["object"]["sha"])')
+          test "$sha" = "904f128cae65ec6b5fb4d014fdc3755a52c23940"
           git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
           gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch"
           echo "Deleted merged branch $branch"
