@@ -11,6 +11,7 @@ jobs:
         # MSVC 19.52 on windows-latest crashes during code generation
         # of NAM Core (CL.exe exits 0xC0000005). Keep MSVC coverage using VS 2022.
         os: [ubuntu-latest, windows-2022, macos-15, ubuntu-24.04-arm]
+        precomputed: ['OFF', 'ON']
     runs-on: ${{ matrix.os }}
     steps:
       - name: Use verified Eigen GitHub mirror
@@ -20,10 +21,10 @@ jobs:
           submodules: recursive
       - name: Configure PNAM runtime without RTNeural or JUCE (Windows)
         if: runner.os == 'Windows'
-        run: cmake -S . -B build/pnam -G "Visual Studio 17 2022" -A x64 -T v143 -DBUILD_RTNEURAL=OFF -DBUILD_INTERNAL_STATIC_WAVENET=OFF -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DBUILD_PNAM_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build/pnam -G "Visual Studio 17 2022" -A x64 -T v143 -DBUILD_RTNEURAL=OFF -DBUILD_INTERNAL_STATIC_WAVENET=OFF -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DBUILD_PNAM_TESTS=ON -DPNAM_PRECOMPUTED_CONDITIONING=${{ matrix.precomputed }} -DCMAKE_BUILD_TYPE=Release
       - name: Configure PNAM runtime without RTNeural or JUCE
         if: runner.os != 'Windows'
-        run: cmake -S . -B build/pnam -DBUILD_RTNEURAL=OFF -DBUILD_INTERNAL_STATIC_WAVENET=OFF -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DBUILD_PNAM_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build/pnam -DBUILD_RTNEURAL=OFF -DBUILD_INTERNAL_STATIC_WAVENET=OFF -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DBUILD_PNAM_TESTS=ON -DPNAM_PRECOMPUTED_CONDITIONING=${{ matrix.precomputed }} -DCMAKE_BUILD_TYPE=Release
       - name: Build library, C API and examples
         run: cmake --build build/pnam --config Release --parallel 2
       - name: Verify controls, Full/Lite, metadata and output modes

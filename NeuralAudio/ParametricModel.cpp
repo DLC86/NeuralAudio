@@ -62,6 +62,19 @@ void NormalizeSwitchOptions(nlohmann::json& config)
     if (config.contains("base_config"))
         NormalizeSwitchOptions(config["base_config"]);
 }
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+// Canonical model-content fingerprint, computed once offline at load. Same JSON
+// in independently loaded instances has the same signature; no large comparisons
+// or hashing on the audio thread. This is an accidental-mismatch guard, not a
+// cryptographic authentication mechanism.
+std::uint64_t PreparedModelSignature(const nlohmann::json& document)
+{
+    std::uint64_t hash = UINT64_C(14695981039346656037);
+    for (unsigned char c : document.dump())
+        hash = (hash ^ c) * UINT64_C(1099511628211);
+    return hash;
+}
+#endif
 } // namespace
 
 struct ParametricModel::Impl
@@ -70,6 +83,12 @@ struct ParametricModel::Impl
     std::vector<nam::IParametricControl*> controls;
     std::vector<nam::kernel_weight_smoothing::WeightSmoothingControl*> smoothers;
     std::vector<bool> controlPending, smoothingConfigPending;
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+    // CommitPrepared: the hypernetwork output for neuralValues, per branch, until Process installs it.
+    std::vector<std::vector<float>> preparedWeights;
+    std::vector<bool> preparedValid;
+    std::uint64_t modelSignature = 0;
+#endif
     std::vector<int> updateCooldown;
     float weightUpdateIntervalMs = 100.0f;
     float weightSmoothingMs = 100.0f;
@@ -223,6 +242,14 @@ void ParametricModel::LoadFromJson(const nlohmann::json& document)
     next->controlPending.resize(next->models.size(), false);
     next->smoothingConfigPending.resize(next->models.size(), true);
     next->updateCooldown.resize(next->models.size(), 0);
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+    next->modelSignature = PreparedModelSignature(document);
+    next->preparedWeights.resize(next->models.size());
+    next->preparedValid.resize(next->models.size(), false);
+    for (size_t i = 0; i < next->models.size(); ++i)
+        if (auto* p = dynamic_cast<nam::IPrecomputedConditioning*>(next->models[i].get()))
+            next->preparedWeights[i].resize(p->ConditionedSize());
+#endif
     for (size_t i = 0; i < next->models.size(); ++i) {
         next->smoothers[i] =
             dynamic_cast<nam::kernel_weight_smoothing::WeightSmoothingControl*>(next->models[i].get());
@@ -343,17 +370,24 @@ void ParametricModel::SetControlValues(std::span<const float> values)
             changed |= impl->neuralValues[n]!=nativeValues[i];
             impl->neuralValues[n++]=nativeValues[i];
         }
-        if (changed)
+        if (changed) {
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+            std::fill(impl->preparedValid.begin(), impl->preparedValid.end(), false);
+#endif
             for (size_t i=0;i<impl->controls.size();++i) {
                 if (impl->smoothers[i]) impl->controlPending[i] = true;
                 else impl->controls[i]->SetParams(impl->neuralValues);
             }
+        }
         std::copy(nativeValues.begin(),nativeValues.end(),impl->values.begin());
         impl->volumeTarget=impl->volume.Evaluate(nativeValues[impl->volume.index]);
     } else {
         const bool changed = !std::equal(nativeValues.begin(), nativeValues.end(),
                                          impl->neuralValues.begin());
         if (changed) {
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+            std::fill(impl->preparedValid.begin(), impl->preparedValid.end(), false);
+#endif
             impl->neuralValues.assign(nativeValues.begin(), nativeValues.end());
             impl->values = impl->neuralValues;
             for (size_t i=0;i<impl->controls.size();++i) {
@@ -365,6 +399,104 @@ void ParametricModel::SetControlValues(std::span<const float> values)
     if (!impl->displayToNative.empty())
         impl->displayValues.assign(values.begin(), values.end());
 }
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+PreparedControls ParametricModel::MakePreparedControls() const
+{
+    PreparedControls p;
+    p.display.resize(impl->specs.size());
+    p.native.resize(impl->specs.size());
+    p.neural.resize(impl->neuralValues.size());
+    size_t most = 0;
+    for (const auto& w : impl->preparedWeights) most = std::max(most, w.size());
+    p.weights.reserve(most);
+    return p;
+}
+
+void ParametricModel::PrepareControlValues(std::span<const float> values, PreparedControls& out) const
+{
+    // Invalidate a staging object until a complete preparation succeeds.
+    out.ready = false;
+    // The same checks and mapping as SetControlValues, into out.
+    if (values.size() != impl->specs.size()) throw std::invalid_argument("PNAM control count");
+    for (size_t i = 0; i < values.size(); ++i)
+    {
+        const auto& s = impl->specs[i];
+        const float v = values[i];
+        if (!std::isfinite(v) || v < s.minimum || v > s.maximum ||
+            (s.IsSwitch() && (v != std::floor(v) || v < 0 || v >= s.positions.size())))
+            throw std::invalid_argument("PNAM control value outside its range");
+    }
+    out.display.assign(values.begin(), values.end());
+    out.native.resize(values.size());
+    if (!impl->displayToNative.empty())
+        for (size_t display = 0; display < values.size(); ++display)
+            out.native[impl->displayToNative[display]] = values[display];
+    else
+        std::copy(values.begin(), values.end(), out.native.begin());
+    out.neural.clear();
+    for (size_t i = 0; i < out.native.size(); ++i)
+        if (!impl->volume.enabled || i != impl->volume.index)
+            out.neural.push_back(out.native[i]);
+    out.volumeTarget = impl->volume.enabled ? impl->volume.Evaluate(out.native[impl->volume.index]) : 1.0;
+    out.branch = impl->active;
+    auto* pre = dynamic_cast<const nam::IPrecomputedConditioning*>(impl->models.at(impl->active).get());
+    out.conditioned = pre != nullptr;
+    if (pre)
+        pre->ComputeConditioned(out.neural, out.weights);
+    else
+        out.weights.clear();
+    out.modelSignature = impl->modelSignature;
+    out.ready = true;
+}
+
+void ParametricModel::CommitPrepared(const PreparedControls& p)
+{
+    // SetControlValues' effect, with the hypernetwork output carried along: no allocation
+    // (same sizes), no hypernetwork on this thread.
+    if (!p.ready || p.modelSignature != impl->modelSignature ||
+        p.display.size() != impl->specs.size() ||
+        p.native.size() != impl->values.size() || p.neural.size() != impl->neuralValues.size())
+        throw std::invalid_argument("PNAM prepared controls of another model or not prepared");
+    if (p.branch != impl->active)
+        throw std::invalid_argument("PNAM prepared controls of another quality; prepare again");
+    const auto* pre = dynamic_cast<const nam::IPrecomputedConditioning*>(impl->models[p.branch].get());
+    if (p.conditioned != (pre != nullptr) ||
+        (pre && p.weights.size() != impl->preparedWeights[p.branch].size()))
+        throw std::invalid_argument("PNAM prepared conditioning layout mismatch");
+
+    const bool changed = !std::equal(p.neural.begin(), p.neural.end(), impl->neuralValues.begin());
+    if (changed)
+    {
+        std::copy(p.neural.begin(), p.neural.end(), impl->neuralValues.begin());
+        std::fill(impl->preparedValid.begin(), impl->preparedValid.end(), false);
+        for (size_t i = 0; i < impl->controls.size(); ++i)
+        {
+            const bool ours = p.conditioned && i == p.branch;
+            if (ours) {
+                std::copy(p.weights.begin(), p.weights.end(), impl->preparedWeights[i].begin());
+                impl->preparedValid[i] = true;
+            }
+            if (impl->smoothers[i]) impl->controlPending[i] = true;
+            else if (ours)
+                dynamic_cast<nam::IPrecomputedConditioning*>(impl->models[i].get())
+                    ->SetParamsConditioned(impl->neuralValues, impl->preparedWeights[i]);
+            else impl->controls[i]->SetParams(impl->neuralValues);
+        }
+    }
+    else if (p.conditioned && impl->controlPending[p.branch]) {
+        // A newly selected Full/Lite branch can still have a pending update
+        // for the same shared controls. Refresh its prepared coefficients even
+        // though the controls themselves have not changed.
+        std::copy(p.weights.begin(), p.weights.end(), impl->preparedWeights[p.branch].begin());
+        impl->preparedValid[p.branch] = true;
+    }
+    std::copy(p.native.begin(), p.native.end(), impl->values.begin());
+    if (impl->volume.enabled)
+        impl->volumeTarget = p.volumeTarget;
+    if (!impl->displayToNative.empty())
+        std::copy(p.display.begin(), p.display.end(), impl->displayValues.begin());
+}
+#endif
 void ParametricModel::SetWeightUpdateIntervalMs(const float ms)
 {
     if (!std::isfinite(ms) || ms < 0 || ms > 10000)
@@ -447,7 +579,16 @@ void ParametricModel::Process(const float* input, float* output, size_t samples)
         const size_t branch = impl->active;
         if (impl->smoothers[branch] && impl->controlPending[branch] &&
             impl->updateCooldown[branch] == 0) {
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+            auto* pre = dynamic_cast<nam::IPrecomputedConditioning*>(impl->models[branch].get());
+            if (pre && impl->preparedValid[branch])
+                pre->SetParamsConditioned(impl->neuralValues, impl->preparedWeights[branch]);
+            else
+                impl->controls[branch]->SetParams(impl->neuralValues);
+            impl->preparedValid[branch] = false;
+#else
             impl->controls[branch]->SetParams(impl->neuralValues);
+#endif
             impl->controlPending[branch] = false;
             impl->updateCooldown[branch] =
                 impl->SamplesForMs(branch, impl->weightUpdateIntervalMs);
@@ -484,6 +625,9 @@ void ParametricModel::Prewarm()
         // reset the ramp before generating history for reproducible fixtures.
         impl->controls[i]->SetParams(impl->neuralValues);
         impl->controlPending[i] = false;
+#if defined(PNAM_PRECOMPUTED_CONDITIONING)
+        impl->preparedValid[i] = false;
+#endif
         impl->updateCooldown[i] = 0;
         // Reset commits ConcatWaveNet's control ramps as well as audio history.
         // Prewarm is offline, including after a Full/Lite switch.
