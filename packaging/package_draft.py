@@ -21,15 +21,19 @@ exe = ".exe" if windows else ""
 library = "NeuralAudioCAPI.dll" if windows else (
     "libNeuralAudioCAPI.dylib" if mac else "libNeuralAudioCAPI.so"
 )
-def one(name):
-    candidates = [x for x in build.rglob(name) if x.is_file()]
+def one(name, directory=build):
+    candidates = [x for x in directory.rglob(name) if x.is_file()]
     if len(candidates) != 1:
-        raise RuntimeError(f"Expected exactly one {name}: {candidates}")
+        raise RuntimeError(f"Expected exactly one {name} under {directory}: {candidates}")
     return candidates[0]
-for name in ("ModelTest" + exe, "pnam_render" + exe, library):
+for name in ("ModelTest" + exe, "pnam_render" + exe):
     shutil.copy2(one(name), bin_dir / name)
+# The Windows render target also stages a copy of the DLL beside its exe.
+# Package the actual C API target, rather than treating that copy as ambiguous.
+capi = build / "NeuralAudioCAPI"
+shutil.copy2(one(library, capi), bin_dir / library)
 if windows:
-    shutil.copy2(one("NeuralAudioCAPI.lib"), bin_dir / "NeuralAudioCAPI.lib")
+    shutil.copy2(one("NeuralAudioCAPI.lib", capi), bin_dir / "NeuralAudioCAPI.lib")
 include = stage / "include" / "NeuralAudioCAPI"
 include.mkdir(parents=True, exist_ok=True)
 shutil.copy2(root / "NeuralAudioCAPI/NeuralAudioCApi.h", include)

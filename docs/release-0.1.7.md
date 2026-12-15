@@ -10,7 +10,7 @@ path is enabled. Set BUILD_STATIC_INTERNAL_NAMA2=ON to keep the separate
 original NeuralAudio internal static path. Set NAM_DISABLE_A2_PLANAR=1 before
 model creation for comparison with the previous shared-core path.
 
-Draft packages target Windows x64, macOS ARM64, Linux x64 and Linux ARM64,
+Draft packages target Windows x64, macOS ARM64/x64, Linux x64 and Linux ARM64,
 including separate Raspberry Pi 4 and Pi 5 cross-compiled archives. The
 archives contain NeuralAudio C API, its public header, ModelTest and PNAM render
 example. Linux users may set LD_LIBRARY_PATH to the extracted bin directory
