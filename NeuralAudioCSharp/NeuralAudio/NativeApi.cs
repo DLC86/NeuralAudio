@@ -51,6 +51,12 @@ namespace NeuralAudio
         public static extern float GetSampleRate(IntPtr model);
 
         [DllImport(NEURAL_AUDIO_LIB_NAME)]
+        public static extern void SetModelDCBlockerEnabled(IntPtr model, int enabled);
+
+        [DllImport(NEURAL_AUDIO_LIB_NAME)]
+        public static extern int GetModelDCBlockerEnabled(IntPtr model);
+
+        [DllImport(NEURAL_AUDIO_LIB_NAME)]
         public static extern unsafe void Process(IntPtr model, float* input, float* output, uint numSamples);
     }
 }

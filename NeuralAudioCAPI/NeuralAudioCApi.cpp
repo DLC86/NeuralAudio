@@ -120,6 +120,17 @@ int GetModelEffectiveOutputMode(NeuralModel* model)
     return model && model->model ? static_cast<int>(model->model->GetEffectiveOutputMode()) : -1;
 }
 
+void SetModelDCBlockerEnabled(NeuralModel* model, int enabled)
+{
+    if (model && model->model)
+        model->model->SetDCBlockerEnabled(enabled != 0);
+}
+
+int GetModelDCBlockerEnabled(NeuralModel* model)
+{
+    return model && model->model && model->model->GetDCBlockerEnabled();
+}
+
 float GetSampleRate(NeuralModel* model)
 {
 	return model->model->GetSampleRate();

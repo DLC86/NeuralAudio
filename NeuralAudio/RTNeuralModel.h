@@ -215,6 +215,7 @@ namespace NeuralAudio
 		{
 			for (size_t i = 0; i < numSamples; i++)
 				output[i] = model->forward(input + i);
+			ApplyDCBlocker(output, numSamples);
 		}
 
 		void Prewarm() override
@@ -420,6 +421,7 @@ namespace NeuralAudio
 		{
 			for (size_t i = 0; i < numSamples; i++)
 				output[i] = model->forward(input + i);
+			ApplyDCBlocker(output, numSamples);
 		}
 
 		void Prewarm() override

@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <istream>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cctype>
 #include <stdexcept>
@@ -179,11 +180,58 @@ namespace NeuralAudio
 			(void)numSamples;
 		}
 
+		// Disable for callers that require the unfiltered model response.
+		void SetDCBlockerEnabled(bool enabled)
+		{
+			dcBlockerEnabled.store(enabled, std::memory_order_relaxed);
+		}
+
+		bool GetDCBlockerEnabled() const
+		{
+			return dcBlockerEnabled.load(std::memory_order_relaxed);
+		}
+
 		virtual void Prewarm()
 		{
 		}
 
 	protected:
+		void ApplyDCBlocker(float* output, size_t count)
+		{
+			if (!GetDCBlockerEnabled())
+			{
+				dcPreviousInput = dcPreviousOutput = 0.0;
+				return;
+			}
+
+			const float modelRate = GetSampleRate();
+			const float rate = std::isfinite(modelRate) && modelRate > 0.0f ? modelRate : 48000.0f;
+			if (rate != dcSampleRate)
+			{
+				constexpr double twoPi = 6.283185307179586;
+				constexpr double cutoffHz = 5.0;
+				dcSampleRate = rate;
+				dcPole = std::exp(-twoPi * cutoffHz / rate);
+				dcPreviousInput = dcPreviousOutput = 0.0;
+			}
+
+			const double gain = (1.0 + dcPole) * 0.5;
+			for (size_t i = 0; i < count; ++i)
+			{
+				const double input = output[i];
+				if (!std::isfinite(input))
+				{
+					dcPreviousInput = dcPreviousOutput = 0.0;
+					continue;
+				}
+				dcPreviousOutput = gain * (input - dcPreviousInput) + dcPole * dcPreviousOutput;
+				dcPreviousInput = input;
+				output[i] = static_cast<float>(dcPreviousOutput);
+			}
+			if (std::abs(dcPreviousOutput) < 1e-30)
+				dcPreviousOutput = 0.0;
+		}
+
 		float audioInputLevelDBu = (float)DEFAULT_INPUT_DBU;
 		// Snapshotted on load: changing input drive never retunes output.
 		float outputCalibrationReferenceDBu = (float)DEFAULT_INPUT_DBU;
@@ -195,6 +243,13 @@ namespace NeuralAudio
 		float sampleRate = 48000;
 		std::string modelVersion = "";
 		std::vector<std::pair<std::string, std::string>> metadata;
+
+	private:
+		std::atomic<bool> dcBlockerEnabled{true};
+		float dcSampleRate = 0.0f;
+		double dcPole = 0.0;
+		double dcPreviousInput = 0.0;
+		double dcPreviousOutput = 0.0;
 	};
 
 	class NeuralModelLoader

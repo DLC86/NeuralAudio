@@ -615,6 +615,7 @@ void ParametricModel::Process(const float* input, float* output, size_t samples)
         if (impl->smoothers[branch])
             impl->updateCooldown[branch] =
                 std::max(0, impl->updateCooldown[branch] - count);
+        ApplyDCBlocker(output, static_cast<size_t>(count));
         input += count; output += count; samples -= count;
     }
 }

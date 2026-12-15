@@ -29,6 +29,8 @@ namespace NeuralAudio
 				if (currentModelIndex.load() == -1)
 					currentModelIndex.store(0);
 
+				// Only the selected composite output should be filtered.
+				model->SetDCBlockerEnabled(false);
 				models.push_back(model);
 			}
 
@@ -99,6 +101,7 @@ namespace NeuralAudio
 					return;
 
 				models[currentModelIndex.load()]->Process(input, output, numSamples);
+				ApplyDCBlocker(output, numSamples);
 			}
 
 			void Prewarm() override

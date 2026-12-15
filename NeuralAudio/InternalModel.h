@@ -114,6 +114,7 @@ namespace NeuralAudio
 				offset += toProcess;
 				numSamples -= toProcess;
 			}
+			ApplyDCBlocker(output, offset);
 		}
 
 		void Prewarm() override
@@ -236,6 +237,7 @@ namespace NeuralAudio
 				offset += toProcess;
 				numSamples -= toProcess;
 			}
+			ApplyDCBlocker(output, offset);
 		}
 
 		void Prewarm() override
@@ -363,6 +365,7 @@ namespace NeuralAudio
 		void Process(const float* input, float* output, size_t numSamples) override
 		{
 			model->Process(input, output, numSamples);
+			ApplyDCBlocker(output, numSamples);
 		}
 
 		void Prewarm() override
@@ -526,6 +529,7 @@ namespace NeuralAudio
 		void Process(const float* input, float* output, size_t numSamples) override
 		{
 			model->Process(input, output, numSamples);
+			ApplyDCBlocker(output, numSamples);
 		}
 
 		void Prewarm() override

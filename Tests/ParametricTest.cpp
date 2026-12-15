@@ -18,6 +18,7 @@ std::unique_ptr<ParametricModel> Load(nlohmann::json source, NeuralAudio::Neural
     std::unique_ptr<NeuralAudio::NeuralModel> model(loader.CreateFromJson(source, ".pnam"));
     auto* p = dynamic_cast<ParametricModel*>(model.get());
     Check(p != nullptr, "PNAM loader did not create a parametric model");
+    p->SetDCBlockerEnabled(false);
     model.release();
     return std::unique_ptr<ParametricModel>(p);
 }
@@ -25,6 +26,20 @@ std::unique_ptr<ParametricModel> Load(nlohmann::json source, NeuralAudio::Neural
 
 void TestFaveroPNAM(NeuralAudio::NeuralModelLoader& loader) {
     const auto source = nlohmann::json::parse(R"PNAM({"format":"pnam","version":1,"amplifier":"Synthetic FiLM","controls":[{"id":"gain","label":"Gain","min":0,"max":10,"default":5,"model_min":0,"model_max":1,"capture_step":0.2}],"base_nam":{"version":"0.7.0","architecture":"WaveNet","sample_rate":48000,"metadata":{},"config":{"layers":[{"input_size":1,"condition_size":1,"head":{"out_channels":1,"kernel_size":1,"bias":true},"channels":1,"kernel_sizes":[1],"dilations":[1],"activation":[{"type":"Tanh"}],"bottleneck":1,"head1x1":{"active":false,"out_channels":1,"groups":1},"layer1x1":{"active":true,"groups":1},"groups_input":1,"groups_input_mixin":1,"conv_pre_film":{"active":false,"shift":true,"groups":1},"conv_post_film":{"active":false,"shift":true,"groups":1},"input_mixin_pre_film":{"active":false,"shift":true,"groups":1},"input_mixin_post_film":{"active":false,"shift":true,"groups":1},"activation_pre_film":{"active":false,"shift":true,"groups":1},"activation_post_film":{"active":false,"shift":true,"groups":1},"layer1x1_post_film":{"active":false,"shift":true,"groups":1},"head1x1_post_film":{"active":false,"shift":true,"groups":1},"gating_mode":["none"],"secondary_activation":[null],"slimmable":null}],"head":null,"head_scale":1},"weights":[1,1,0,0,1,0,1,0,1]},"film_linear":[{"scale":[[0.5]],"shift":[[0.25]],"bias":[0.1]}],"output_trim_db":6})PNAM");
+    {
+        auto playbackSource = source;
+        std::unique_ptr<NeuralAudio::NeuralModel> playback(
+            loader.CreateFromJson(playbackSource, ".pnam"));
+        Check(playback && playback->GetDCBlockerEnabled(), "DC blocker must default on");
+        std::vector<float> silence(128, 0.0f), output(128);
+        for (int block = 0; block < 375; ++block)
+            playback->Process(silence.data(), output.data(), silence.size());
+        Check(std::abs(output.back()) < 1e-6f, "DC blocker must remove the model bias");
+        playback->SetDCBlockerEnabled(false);
+        playback->Process(silence.data(), output.data(), silence.size());
+        Check(!playback->GetDCBlockerEnabled() && std::abs(output.back()) > 0.1f,
+              "Opting out must restore the model bias");
+    }
     auto model = Load(source, loader);
     const auto& specs = model->GetControls();
     Check(specs.size() == 1 && specs[0].name == "Gain" && specs[0].minimum == 0 &&

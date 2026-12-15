@@ -55,6 +55,10 @@ NA_EXTERN int SetModelOutputMode(NeuralModel* model, int mode);
 NA_EXTERN int GetModelOutputMode(NeuralModel* model);
 NA_EXTERN int GetModelEffectiveOutputMode(NeuralModel* model);
 
+// The 5 Hz output DC blocker is enabled by default for each model.
+NA_EXTERN void SetModelDCBlockerEnabled(NeuralModel* model, int enabled);
+NA_EXTERN int GetModelDCBlockerEnabled(NeuralModel* model);
+
 NA_EXTERN float GetSampleRate(NeuralModel* model);
 
 NA_EXTERN void Process(NeuralModel* model, float* input, float* output, size_t numSamples);

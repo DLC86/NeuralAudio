@@ -109,6 +109,7 @@ namespace NeuralAudio
 				float* inputPtr = const_cast<float*>(input);
 				float* outputPtr = output;
 				namModel->process(&inputPtr, &outputPtr, static_cast<int>(chunkSize));
+				ApplyDCBlocker(output, chunkSize);
 				input += chunkSize;
 				output += chunkSize;
 				numSamples -= chunkSize;

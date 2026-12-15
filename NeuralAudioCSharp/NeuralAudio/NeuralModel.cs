@@ -72,6 +72,13 @@ namespace NeuralAudio
             NativeApi.SetMaxAudioBufferSize(nativeModel, bufferSize);
         }
 
+        /// <summary>Controls the 5 Hz output DC blocker, which is enabled by default.</summary>
+        public bool DCBlockerEnabled
+        {
+            get => NativeApi.GetModelDCBlockerEnabled(nativeModel) != 0;
+            set => NativeApi.SetModelDCBlockerEnabled(nativeModel, value ? 1 : 0);
+        }
+
         public unsafe void Process(ReadOnlySpan<float> input, Span<float> output, uint numSamples)
         {
             fixed (float* inputPtr = input)
