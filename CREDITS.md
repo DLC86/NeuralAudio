@@ -15,3 +15,5 @@ Depending on how it is compiled, this repository uses code from a number of sour
 - https://github.com/jatinchowdhury18/RTNeural
 - https://gitlab.com/libeigen/eigen
 - https://github.com/nlohmann/json
+
+- [TONE3000 nam-a2-engine](https://github.com/tone-3000/nam-a2-engine) — planar time-lane tiling and explicit accumulator unrolling (MIT); see `THIRD_PARTY/TONE3000-nam-a2-engine-LICENSE.txt`.

@@ -54,7 +54,13 @@ else()
     message(STATUS "NOT building Internal static WaveNet models")
 endif()
 
-option(BUILD_STATIC_INTERNAL_NAMA2 "Build Internal static A2 WaveNet models" ON)
+# Use the common A2 backend for standard static models too, but preserve
+# the internal backend as an opt-in and as the default in core-free builds.
+set(_internal_a2_default ON)
+if(BUILD_NAMCORE AND NAM_ENABLE_A2_FAST)
+    set(_internal_a2_default OFF)
+endif()
+option(BUILD_STATIC_INTERNAL_NAMA2 "Build Internal static A2 WaveNet models" ${_internal_a2_default})
 if(BUILD_STATIC_INTERNAL_NAMA2)
     message(STATUS "Building Internal static A2 WaveNet models")
     add_definitions(-DBUILD_STATIC_INTERNAL_NAMA2)

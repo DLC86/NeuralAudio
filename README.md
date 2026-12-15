@@ -16,6 +16,15 @@ For a complete comparison with upstream, see the
 For implementation details, see the [PNAM integration guide](PNAM.md) and
 [standalone C example](Examples/PnamRender.c).
 
+## Experimental planar A2 backend (0.1.7 draft)
+
+Static A2 and parametric A2 models share the new core by default when
+BUILD_NAMCORE and NAM_ENABLE_A2_FAST are enabled. Runtime ISA selection uses
+AVX2/FMA, AVX, SSE2 or AArch64 NEON, with a portable fallback. The internal
+static A2 implementation remains available via BUILD_STATIC_INTERNAL_NAMA2=ON.
+For A/B tests, NAM_DISABLE_A2_PLANAR=1 restores the previous core layout.
+See [draft release notes](docs/release-0.1.7.md) for validation scope.
+
 ## What this fork adds or changes compared with upstream
 
 ### 1. Parametric model loading and backwards-compatible formats

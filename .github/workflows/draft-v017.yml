@@ -1,0 +1,133 @@
+name: NeuralAudio 0.1.7 draft
+on:
+  push:
+    branches: [release/v0.1.7-planar-a2]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: neuralaudio-017-draft
+  cancel-in-progress: true
+env:
+  GH_REPO: ${{ github.repository }}
+jobs:
+  prepare-draft:
+    if: github.ref == 'refs/heads/release/v0.1.7-planar-a2'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create or refresh unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          grep -Fx 'project(NeuralAudio VERSION 0.1.7)' CMakeLists.txt
+          if gh release view v0.1.7 --json isDraft --jq .isDraft > draft-state; then
+            test "$(cat draft-state)" = true
+            gh release edit v0.1.7 --draft --target "$GITHUB_SHA" --notes-file docs/release-0.1.7.md
+          else
+            gh release create v0.1.7 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.1.7' --notes-file docs/release-0.1.7.md
+          fi
+  native:
+    needs: prepare-draft
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, platform: linux-x64}
+          - {os: ubuntu-24.04-arm, platform: linux-arm64}
+          - {os: macos-15, platform: macos-arm64}
+          - {os: macos-15-intel, platform: macos-x64}
+          - {os: windows-2022, platform: windows-x64}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Configure Eigen mirror
+        shell: bash
+        run: git config --global url.https://github.com/eigenteam/eigen-git-mirror.git.insteadOf https://gitlab.com/libeigen/eigen.git
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        run: cmake -S . -B build/draft -G "Visual Studio 17 2022" -A x64 -T v143 -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF
+      - name: Configure native Unix
+        if: runner.os != 'Windows'
+        run: cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF
+      - name: Build runtime and utilities
+        run: cmake --build build/draft --config Release --parallel 2
+      - name: Verify native runtime and PNAM controls
+        run: ctest --test-dir build/draft -C Release --output-on-failure --no-tests=error
+      - name: Verify previous backend
+        env:
+          NAM_DISABLE_A2_PLANAR: '1'
+        run: ctest --test-dir build/draft -C Release --output-on-failure --no-tests=error
+      - name: Package native artifacts
+        run: python3 packaging/package_draft.py build/draft ${{ matrix.platform }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draft-${{ matrix.platform }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+  rpi:
+    needs: prepare-draft
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [rpi4, rpi5]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/tttapa/docker-arm-cross-toolchain:aarch64-rpi3-linux-gnu-gcc16
+    steps:
+      - name: Configure Eigen mirror
+        run: git config --global url.https://github.com/eigenteam/eigen-git-mirror.git.insteadOf https://gitlab.com/libeigen/eigen.git
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Build for Raspberry Pi OS AArch64
+        env:
+          CXXFLAGS: "-O3 -static-libstdc++ -static-libgcc"
+        run: |
+          cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DCMAKE_TOOLCHAIN_FILE=/home/develop/opt/x-tools/aarch64-rpi3-linux-gnu/aarch64-${{ matrix.board }}-linux-gnu.toolchain.cmake
+          cmake --build build/draft --config Release --parallel 2
+          file build/draft/Utils/ModelTest/ModelTest
+      - name: Package Raspberry Pi build (not hardware-tested)
+        run: python3 packaging/package_draft.py build/draft ${{ matrix.board }}-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: draft-${{ matrix.board }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+  upload:
+    needs: [prepare-draft, native, rpi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Attach verified assets to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh release view v0.1.7 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.1.7 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          assets=()
+          for platform in linux-x64 linux-arm64 macos-arm64 macos-x64 rpi4-arm64 rpi5-arm64; do
+            path="packages/NeuralAudio-0.1.7-$platform.tar.gz"
+            test -s "$path"
+            tar -tzf "$path" > /dev/null
+            assets+=("$path")
+          done
+          path=packages/NeuralAudio-0.1.7-windows-x64.zip
+          test -s "$path"
+          python3 -m zipfile -t "$path"
+          assets+=("$path")
+          gh release upload v0.1.7 "${assets[@]}" --clobber
+          test "$(gh release view v0.1.7 --json isDraft --jq .isDraft)" = true
