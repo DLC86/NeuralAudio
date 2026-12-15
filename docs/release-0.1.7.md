@@ -16,7 +16,7 @@ archives contain NeuralAudio C API, its public header, ModelTest and PNAM render
 example. Linux users may set LD_LIBRARY_PATH to the extracted bin directory
 when running pnam_render. The macOS example may need DYLD_LIBRARY_PATH similarly.
 
-Core: 131af685cccc18d0c540a01b7c780bb809bc3791. Planar tiling and explicit accumulator unrolling adapted
+Core: e1378ef45458aba1f1df73357fee8df2be9e198f. Planar tiling and explicit accumulator unrolling adapted
 from TONE3000 nam-a2-engine (MIT).
 
 Unpublished experimental draft. Native CI checks ABI and audio parity; cross
@@ -31,3 +31,5 @@ is asserted until a same-model comparison is measured on real hardware.
 - NAM_A2_PLANAR_ISA=neon, a72 or a76 selects a diagnostic schedule on AArch64.
 
 Physical-board performance and callback latency are not yet established. These drafts are for validation, not a claim of a measured speedup.
+
+- Incremental planar history mirroring: copy only modified real samples, eliminating redundant full-mirror copies (especially small callbacks with large preallocated buffers).
