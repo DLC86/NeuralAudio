@@ -296,6 +296,35 @@ endif()
 add_subdirectory(../deps/math_approx math_approx)
 target_link_libraries(NeuralAudio LINK_PUBLIC math_approx)
 
+# The shared core uses std::thread even when precomputed PNAM conditioning
+# is disabled. Publish the thread dependency to every consumer of this
+# OBJECT library (ModelTest, PNAM tests, C API and downstream hosts).
+function(neuralaudio_configure_threads)
+    # Some cross-toolchains use static-library try_compile checks; those
+    # cannot prove that the target linker actually resolves pthread symbols.
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+    set(THREADS_PREFER_PTHREAD_FLAG TRUE)
+    find_package(Threads REQUIRED)
+    target_link_libraries(NeuralAudio LINK_PUBLIC Threads::Threads)
+    if(CMAKE_CROSSCOMPILING)
+        include(CheckCXXSourceCompiles)
+        list(APPEND CMAKE_REQUIRED_LIBRARIES Threads::Threads)
+        check_cxx_source_compiles([=[
+            #include <thread>
+            int main() {
+                std::thread worker([] {});
+                worker.join();
+                return 0;
+            }
+        ]=] NEURALAUDIO_TARGET_THREAD_LINK_OK)
+        if(NOT NEURALAUDIO_TARGET_THREAD_LINK_OK)
+            message(FATAL_ERROR "The target toolchain cannot link std::thread with Threads::Threads")
+        endif()
+    endif()
+endfunction()
+neuralaudio_configure_threads()
+
+
 source_group(NeuralAudio FILES ${SOURCES})
 source_group(NAM FILES ${NAM_SOURCES})
 
