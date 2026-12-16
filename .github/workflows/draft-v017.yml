@@ -81,17 +81,26 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/tttapa/docker-arm-cross-toolchain:aarch64-rpi3-linux-gnu-gcc16
+      options: --user 0
     steps:
       - name: Configure Eigen mirror
         run: git config --global url.https://github.com/eigenteam/eigen-git-mirror.git.insteadOf https://gitlab.com/libeigen/eigen.git
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+      - name: Verify host Python for PNAM patches and packaging
+        run: |
+          if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import pathlib, shutil, zipfile, tarfile'; then
+            apt-get update
+            apt-get install -y --no-install-recommends python3
+          fi
+          python3 --version
+          command -v python3
       - name: Build for Raspberry Pi OS AArch64
         env:
           CXXFLAGS: "-O3 -static-libstdc++ -static-libgcc"
         run: |
-          cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DCMAKE_TOOLCHAIN_FILE=/home/develop/opt/x-tools/aarch64-rpi3-linux-gnu/aarch64-${{ matrix.board }}-linux-gnu.toolchain.cmake
+          cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DPython3_EXECUTABLE="$(command -v python3)" -DCMAKE_TOOLCHAIN_FILE=/home/develop/opt/x-tools/aarch64-rpi3-linux-gnu/aarch64-${{ matrix.board }}-linux-gnu.toolchain.cmake
           cmake --build build/draft --config Release --parallel 2
           file build/draft/Utils/ModelTest/ModelTest
       - name: Package Raspberry Pi build (not hardware-tested)

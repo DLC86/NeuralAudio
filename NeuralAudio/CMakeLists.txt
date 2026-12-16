@@ -185,6 +185,12 @@ if(BUILD_NAMCORE AND BUILD_PNAM)
         endif()
     endif()
 
+    # PNAM patch scripts execute on the build host, not on the target.
+    # Cross toolchains may restrict program searches to the target sysroot.
+    if(CMAKE_CROSSCOMPILING AND NOT Python3_EXECUTABLE)
+        find_program(PNAM_HOST_PYTHON NAMES python3 NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+        set(Python3_EXECUTABLE "${PNAM_HOST_PYTHON}")
+    endif()
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_LIST_DIR}/../patches/apply-direct-kernel-smoothing.py"
