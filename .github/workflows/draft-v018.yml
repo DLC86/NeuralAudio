@@ -18,6 +18,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Create or refresh unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,6 +32,22 @@ jobs:
           else
             gh release create v0.1.8 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.1.8' --notes-file docs/release-0.1.8.md
           fi
+      - name: Retire the superseded 0.1.7 branch (one-time, lease-checked migration)
+        run: |
+          set -euo pipefail
+          old_ref='refs/heads/release/v0.1.7-planar-a2'
+          expected='6446dd93d9339346810ed8a31126e0a1d28281af'
+          old_sha=$(git ls-remote origin "$old_ref" | awk '{print $1}')
+          if [ -z "$old_sha" ]; then
+            echo "Old branch already retired"
+            exit 0
+          fi
+          if [ "$old_sha" != "$expected" ] || ! git merge-base --is-ancestor "$old_sha" "$GITHUB_SHA"; then
+            echo "::warning::Old branch changed or is not an ancestor; leaving it untouched"
+            exit 0
+          fi
+          git push --force-with-lease="$old_ref:$expected" origin ":$old_ref"
+          echo "Retired the superseded branch; its history is on 0.1.8"
   native:
     needs: prepare-draft
     strategy:
