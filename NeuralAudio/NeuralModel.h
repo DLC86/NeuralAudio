@@ -275,6 +275,7 @@ namespace NeuralAudio
 					return false;
 
 				wavenetLoadMode = val;
+				wavenetLoadModeExplicit = true;
 
 				return true;
 			}
@@ -330,6 +331,7 @@ namespace NeuralAudio
 		protected:
 			EModelLoadMode lstmLoadMode = EModelLoadMode::Internal;
 			EModelLoadMode wavenetLoadMode = EModelLoadMode::Internal;
+			bool wavenetLoadModeExplicit = false;
 			ECompositeModelLoadMode compositeLoadMode = ECompositeModelLoadMode::LoadAll;
 			float audioInputLevelDBu = (float)DEFAULT_INPUT_DBU;
 			int defaultMaxAudioBufferSize = 128;

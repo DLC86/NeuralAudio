@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(NeuralAudio VERSION 0.1.7)
+project(NeuralAudio VERSION 0.1.8)
 
 option(BUILD_PNAM_TESTS "Build PNAM regression tests and example" ON)
 
@@ -28,6 +28,23 @@ if(BUILD_PNAM_TESTS AND BUILD_PNAM)
     endif()
     add_test(NAME pnam_c_example COMMAND pnam_render
         ${CMAKE_CURRENT_SOURCE_DIR}/Tests/fixtures/hyper_a2_low_rank.nam)
+endif()
+
+if(BUILD_PNAM_TESTS)
+    enable_testing()
+    add_executable(upstream_models_test Tests/UpstreamModelsTest.cpp)
+    target_link_libraries(upstream_models_test PRIVATE NeuralAudio)
+    if(BUILD_STATIC_INTERNAL_NAMA2)
+        target_compile_definitions(upstream_models_test PRIVATE TEST_NATIVE_STATIC_A2)
+    endif()
+    if(BUILD_NAMCORE)
+        target_compile_definitions(upstream_models_test PRIVATE TEST_NAMCORE)
+        if(DEFAULT_STANDARD_A2_NAMCORE OR NOT BUILD_STATIC_INTERNAL_NAMA2)
+            target_compile_definitions(upstream_models_test PRIVATE TEST_DEFAULT_STANDARD_A2_NAMCORE)
+        endif()
+    endif()
+    add_test(NAME upstream_models COMMAND upstream_models_test
+        ${CMAKE_CURRENT_SOURCE_DIR}/Utils/Models/BossWN-a2.nam)
 endif()
 
 option(BUILD_UTILS "Build NeuralAudio utils" OFF)

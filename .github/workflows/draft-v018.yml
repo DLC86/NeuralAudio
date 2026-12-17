@@ -1,18 +1,18 @@
-name: NeuralAudio 0.1.7 draft
+name: NeuralAudio 0.1.8 draft
 on:
   push:
-    branches: [release/v0.1.7-planar-a2]
+    branches: [0.1.8]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: neuralaudio-017-draft
+  group: neuralaudio-018-draft
   cancel-in-progress: true
 env:
   GH_REPO: ${{ github.repository }}
 jobs:
   prepare-draft:
-    if: github.ref == 'refs/heads/release/v0.1.7-planar-a2'
+    if: github.ref == 'refs/heads/0.1.8'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,12 +23,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          grep -Fx 'project(NeuralAudio VERSION 0.1.7)' CMakeLists.txt
-          if gh release view v0.1.7 --json isDraft --jq .isDraft > draft-state; then
+          grep -Fx 'project(NeuralAudio VERSION 0.1.8)' CMakeLists.txt
+          if gh release view v0.1.8 --json isDraft --jq .isDraft > draft-state; then
             test "$(cat draft-state)" = true
-            gh release edit v0.1.7 --draft --target "$GITHUB_SHA" --notes-file docs/release-0.1.7.md
+            gh release edit v0.1.8 --draft --target "$GITHUB_SHA" --notes-file docs/release-0.1.8.md
           else
-            gh release create v0.1.7 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.1.7' --notes-file docs/release-0.1.7.md
+            gh release create v0.1.8 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.1.8' --notes-file docs/release-0.1.8.md
           fi
   native:
     needs: prepare-draft
@@ -51,10 +51,10 @@ jobs:
           submodules: recursive
       - name: Configure Windows
         if: runner.os == 'Windows'
-        run: cmake -S . -B build/draft -G "Visual Studio 17 2022" -A x64 -T v143 -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF
+        run: cmake -S . -B build/draft -G "Visual Studio 17 2022" -A x64 -T v143 -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=ON
       - name: Configure native Unix
         if: runner.os != 'Windows'
-        run: cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF
+        run: cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=ON
       - name: Build runtime and utilities
         run: cmake --build build/draft --config Release --parallel 2
       - name: Verify native runtime and PNAM controls
@@ -100,7 +100,7 @@ jobs:
         env:
           CXXFLAGS: "-O3 -static-libstdc++ -static-libgcc"
         run: |
-          cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=OFF -DPython3_EXECUTABLE="$(command -v python3)" -DCMAKE_TOOLCHAIN_FILE=/home/develop/opt/x-tools/aarch64-rpi3-linux-gnu/aarch64-${{ matrix.board }}-linux-gnu.toolchain.cmake
+          cmake -S . -B build/draft -DCMAKE_BUILD_TYPE=Release -DBUILD_UTILS=ON -DBUILD_PNAM_TESTS=ON -DBUILD_INTERNAL_STATIC_LSTM=ON -DBUILD_STATIC_INTERNAL_NAMA2=ON -DPython3_EXECUTABLE="$(command -v python3)" -DCMAKE_TOOLCHAIN_FILE=/home/develop/opt/x-tools/aarch64-rpi3-linux-gnu/aarch64-${{ matrix.board }}-linux-gnu.toolchain.cmake
           cmake --build build/draft --config Release --parallel 2
           file build/draft/Utils/ModelTest/ModelTest
       - name: Package Raspberry Pi build (not hardware-tested)
@@ -125,18 +125,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.1.7 --json isDraft --jq .isDraft)" = true
-          test "$(gh release view v0.1.7 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          test "$(gh release view v0.1.8 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.1.8 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           assets=()
           for platform in linux-x64 linux-arm64 macos-arm64 macos-x64 rpi4-arm64 rpi5-arm64; do
-            path="packages/NeuralAudio-0.1.7-$platform.tar.gz"
+            path="packages/NeuralAudio-0.1.8-$platform.tar.gz"
             test -s "$path"
             tar -tzf "$path" > /dev/null
             assets+=("$path")
           done
-          path=packages/NeuralAudio-0.1.7-windows-x64.zip
+          path=packages/NeuralAudio-0.1.8-windows-x64.zip
           test -s "$path"
           python3 -m zipfile -t "$path"
           assets+=("$path")
-          gh release upload v0.1.7 "${assets[@]}" --clobber
-          test "$(gh release view v0.1.7 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.1.8 "${assets[@]}" --clobber
+          test "$(gh release view v0.1.8 --json isDraft --jq .isDraft)" = true

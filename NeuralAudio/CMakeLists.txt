@@ -21,29 +21,30 @@ endif()
 
 option(BUILD_NAMCORE "Build NAM Core" ON)
 if(BUILD_NAMCORE)
-    message(STATUS "Building NAM Core implementation")
-    add_definitions(-DBUILD_NAMCORE)
-else()
-    message(STATUS "NOT Building NAM Core implementation")
-endif()
+	message(STATUS "Building NAM Core implementation")
+	add_definitions(-DBUILD_NAMCORE)
 
-option(NAM_USE_INLINE_GEMM "Use inline matrix multiplications in NAM Core" OFF)
-if(NAM_USE_INLINE_GEMM)
-    message(STATUS "Using NAM Core inline matrix multiplications")
-    add_definitions(-DNAM_USE_INLINE_GEMM)
-else()
-    message(STATUS "NOT using NAM Core inline matrix multiplications")
-endif()
+	option(NAM_USE_INLINE_GEMM "Use inline matrix multiplications in NAM Core" OFF)
+	if(NAM_USE_INLINE_GEMM)
+		message(STATUS "Using NAM Core inline matrix multiplications")
+		add_definitions(-DNAM_USE_INLINE_GEMM)
+	else()
+		message(STATUS "NOT using NAM Core inline matrix multiplications")
+	endif()
 
-option(NAM_ENABLE_A2_FAST "Use NAM A2 fast-path WaveNet" ON)
-if(NAM_ENABLE_A2_FAST)
-    message(STATUS "Using NAM A2 fast-path WaveNet")
-    add_definitions(-DNAM_ENABLE_A2_FAST)
-	set(NAM_A2_RING_MODE "1" CACHE STRING "Ring-buffer strategy")
-	add_definitions(-DNAM_A2_RING_MODE=${NAM_A2_RING_MODE})
-	message(STATUS "Ring-buffer strategy is: ${NAM_A2_RING_MODE}")
+	option(NAM_ENABLE_A2_FAST "Use NAM A2 fast-path WaveNet" ON)
+	if(NAM_ENABLE_A2_FAST)
+		message(STATUS "Using NAM A2 fast-path WaveNet")
+		add_definitions(-DNAM_ENABLE_A2_FAST)
+
+		set(NAM_A2_RING_MODE "1" CACHE STRING "Ring-buffer strategy")
+		add_definitions(-DNAM_A2_RING_MODE=${NAM_A2_RING_MODE})
+		message(STATUS "Ring-buffer strategy is: ${NAM_A2_RING_MODE}")
+	else()
+		message(STATUS "NOT using NAM A2 fast-path WaveNet")
+	endif()
 else()
-    message(STATUS "NOT using NAM A2 fast-path WaveNet")
+	message(STATUS "NOT Building NAM Core implementation")
 endif()
 
 option(BUILD_INTERNAL_STATIC_WAVENET "Build Internal static WaveNet models" ON)
@@ -54,13 +55,13 @@ else()
     message(STATUS "NOT building Internal static WaveNet models")
 endif()
 
-# Use the common A2 backend for standard static models too, but preserve
-# the internal backend as an opt-in and as the default in core-free builds.
-set(_internal_a2_default ON)
-if(BUILD_NAMCORE AND NAM_ENABLE_A2_FAST)
-    set(_internal_a2_default OFF)
+# Compile the new internal static A2 engine alongside the shared Core.
+# Hosts can explicitly select NAMCore, or build without the static engine.
+option(DEFAULT_STANDARD_A2_NAMCORE "Prefer the shared NAM Core for standard A2 unless the host explicitly selects the internal backend" ON)
+if(BUILD_NAMCORE AND DEFAULT_STANDARD_A2_NAMCORE)
+    add_definitions(-DDEFAULT_STANDARD_A2_NAMCORE)
 endif()
-option(BUILD_STATIC_INTERNAL_NAMA2 "Build Internal static A2 WaveNet models" ${_internal_a2_default})
+option(BUILD_STATIC_INTERNAL_NAMA2 "Build Internal static A2 WaveNet models" ON)
 if(BUILD_STATIC_INTERNAL_NAMA2)
     message(STATUS "Building Internal static A2 WaveNet models")
     add_definitions(-DBUILD_STATIC_INTERNAL_NAMA2)
@@ -69,31 +70,31 @@ else()
 endif()
 
 if(MSVC)
-	set(MULTIFRAME_8X8_CONVOLUTION "8" CACHE STRING "Multi-frame 8x8 convolution")
+	set(MULTIFRAME_8X8_CONVOLUTION "8" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 else()
 	if (CMAKE_SYSTEM_PROCESSOR MATCHES "(aarch64|arm64)")
 		if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "15.0")
-			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Multi-frame 8x8 convolution")
+			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 		elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL  "21.0")
-			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Multi-frame 8x8 convolution")
+			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 		endif()
 	else()
 		if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "16.0")
-			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Multi-frame 8x8 convolution")
+			set(MULTIFRAME_8X8_CONVOLUTION "4" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 		elseif(CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL  "21.0")
-			set(MULTIFRAME_8X8_CONVOLUTION "8" CACHE STRING "Multi-frame 8x8 convolution")
+			set(MULTIFRAME_8X8_CONVOLUTION "8" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 		endif()
 	endif()
 endif()
 
-# Set default to 0 if it isn't already set
-set(MULTIFRAME_8X8_CONVOLUTION "0" CACHE STRING "Multi-frame 8x8 convolution")
+# Set default to 0 (automatic) if it isn't already set
+set(MULTIFRAME_8X8_CONVOLUTION "0" CACHE STRING "Number of frames for multi-frame convolution (0 = automatic)")
 
 if(MULTIFRAME_8X8_CONVOLUTION GREATER 0)
-    message(STATUS "Using multi-frame 8x8 convolution: ${MULTIFRAME_8X8_CONVOLUTION}")
+    message(STATUS "Multi-frame convolution frames: ${MULTIFRAME_8X8_CONVOLUTION}")
     add_definitions(-DMULTIFRAME_8X8_CONVOLUTION=${MULTIFRAME_8X8_CONVOLUTION})
 else()
-    message(STATUS "NOT using multi-frame 8x8 convolution")
+    message(STATUS "Multi-frame convolution frames: automatic (8 with AVX, otherwise 4)")
 endif()
 
 set(WAVENET_MATH "FastMath" CACHE STRING "WaveNet math functions")
@@ -151,12 +152,18 @@ set(SOURCES
 	Activation.h
 	ChannelBuffer.h
 	MatMul.h
+	Conv1D.h
+	Conv1DDynamic.h
+	Dense.h
+	DenseDynamic.h
 	WaveNet.h
 	WaveNetDynamic.h
 	LSTM.h
 	LSTMDynamic.h
 	InternalModel.h
+	LinearModel.h
 	CompositeModel.h
+	SequentialModel.h
 	TemplateHelper.h)
 
 # PNAM uses one patched NAM Core instance. These upstream-pinned patches
@@ -279,11 +286,12 @@ endif()
 
 target_include_directories(NeuralAudio PUBLIC ..)
 target_include_directories(NeuralAudio SYSTEM PRIVATE ../deps/NeuralAmpModelerCore)
-target_include_directories(NeuralAudio SYSTEM BEFORE PRIVATE ../deps/NeuralAmpModelerCore/Dependencies/eigen)
 target_include_directories(NeuralAudio SYSTEM PRIVATE ../deps/RTNeural)
 target_include_directories(NeuralAudio SYSTEM PRIVATE ../deps/math_approx)
-target_include_directories(NeuralAudio SYSTEM PRIVATE ../deps/RTNeural/modules/Eigen)
-target_include_directories(NeuralAudio PUBLIC ../deps/RTNeural/modules/json)
+target_include_directories(NeuralAudio SYSTEM PUBLIC ../deps/eigen)
+
+# Not SYSTEM, since that would make the compiler prefer the older copy of json that RTNeural adds to the include path
+target_include_directories(NeuralAudio PUBLIC ../deps/json)
 
 set_property(TARGET NeuralAudio PROPERTY POSITION_INDEPENDENT_CODE ON)
 
@@ -292,6 +300,18 @@ set(CMAKE_WARN_DEPRECATED OFF CACHE BOOL "" FORCE)
 if(BUILD_RTNEURAL)
 	add_subdirectory(../deps/RTNeural RTNeural)
 	target_link_libraries(NeuralAudio LINK_PUBLIC RTNeural)
+
+	# RTNeural includes its own copy of json by relative path. Including ours first makes it use that instead.
+	target_precompile_headers(RTNeural PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../deps/json/json.hpp)
+
+	# Replace RTNeural's own copy of Eigen with ours, so that everything is built with the same version
+	foreach(INCLUDE_PROPERTY INCLUDE_DIRECTORIES INTERFACE_INCLUDE_DIRECTORIES)
+		get_target_property(RTNEURAL_INCLUDES RTNeural ${INCLUDE_PROPERTY})
+		list(FILTER RTNEURAL_INCLUDES EXCLUDE REGEX "modules/Eigen")
+		set_target_properties(RTNeural PROPERTIES ${INCLUDE_PROPERTY} "${RTNEURAL_INCLUDES}")
+	endforeach()
+
+	target_include_directories(RTNeural SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../deps/eigen)
 endif()
 add_subdirectory(../deps/math_approx math_approx)
 target_link_libraries(NeuralAudio LINK_PUBLIC math_approx)
@@ -324,6 +344,12 @@ function(neuralaudio_configure_threads)
 endfunction()
 neuralaudio_configure_threads()
 
+# Convolution, for Linear models. Public, so that projects using NeuralAudio can use AudioDsp too. Skipped if the including
+# project has already added it.
+if(NOT TARGET AudioDsp)
+	add_subdirectory(../deps/AudioDsp AudioDsp)
+endif()
+target_link_libraries(NeuralAudio LINK_PUBLIC AudioDsp)
 
 source_group(NeuralAudio FILES ${SOURCES})
 source_group(NAM FILES ${NAM_SOURCES})
