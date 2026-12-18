@@ -188,6 +188,7 @@ int main(int argc, char** argv)
 {
     try
     {
+        Require(std::string(GetVersion()) == EXPECTED_NEURALAUDIO_VERSION, "C++ version API mismatch");
         Require(argc == 2, "Expected A2 model fixture");
         TestLinearAndSequential();
         TestWaveNet(argv[1]);

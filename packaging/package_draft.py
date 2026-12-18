@@ -12,7 +12,7 @@ args = p.parse_args()
 root = pathlib.Path(__file__).resolve().parents[1]
 build = (root / args.build).resolve()
 out = root / "dist"
-stage = out / ("NeuralAudio-0.1.8-" + args.platform)
+stage = out / ("NeuralAudio-0.2.0-" + args.platform)
 bin_dir = stage / "bin"
 bin_dir.mkdir(parents=True, exist_ok=True)
 windows = args.platform.startswith("windows")
@@ -41,7 +41,7 @@ for name in ("README.md", "CREDITS.md", "LICENSE", "PNAM.md", "THIRD-PARTY-NOTIC
     shutil.copy2(root / name, stage)
 shutil.copytree(root / "THIRD_PARTY", stage / "THIRD_PARTY", dirs_exist_ok=True)
 shutil.copytree(root / "Utils/Models", stage / "Models", dirs_exist_ok=True)
-shutil.copy2(root / "docs/release-0.1.8.md", stage / "RELEASE.md")
+shutil.copy2(root / "docs/release-0.2.0.md", stage / "RELEASE.md")
 if windows:
     path = shutil.make_archive(str(stage), "zip", out, stage.name)
     with zipfile.ZipFile(path) as archive:

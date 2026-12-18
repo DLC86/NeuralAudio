@@ -20,8 +20,17 @@
 #include "CompositeModel.h"
 #include "SequentialModel.h"
 
+#ifndef NEURALAUDIO_VERSION
+#define NEURALAUDIO_VERSION "unknown"
+#endif
+
 namespace NeuralAudio
 {
+	const char* GetVersion()
+	{
+		return NEURALAUDIO_VERSION;
+	}
+
 	static bool modelDefsAreLoaded;
 
 	static std::list<InternalWaveNetDefinitionBase*> internalWavenetModelDefs;

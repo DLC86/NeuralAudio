@@ -1,18 +1,18 @@
-name: NeuralAudio 0.1.8 draft
+name: NeuralAudio 0.2.0 draft
 on:
   push:
-    branches: [0.1.8]
+    branches: [0.2.0]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: neuralaudio-018-draft
+  group: neuralaudio-020-draft
   cancel-in-progress: true
 env:
   GH_REPO: ${{ github.repository }}
 jobs:
   prepare-draft:
-    if: github.ref == 'refs/heads/0.1.8'
+    if: github.ref == 'refs/heads/0.2.0'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -25,29 +25,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          grep -Fx 'project(NeuralAudio VERSION 0.1.8)' CMakeLists.txt
-          if gh release view v0.1.8 --json isDraft --jq .isDraft > draft-state; then
+          grep -Fx 'project(NeuralAudio VERSION 0.2.0)' CMakeLists.txt
+          if gh release view v0.2.0 --json isDraft --jq .isDraft > draft-state; then
             test "$(cat draft-state)" = true
-            gh release edit v0.1.8 --draft --target "$GITHUB_SHA" --notes-file docs/release-0.1.8.md
+            gh release edit v0.2.0 --draft --target "$GITHUB_SHA" --notes-file docs/release-0.2.0.md
           else
-            gh release create v0.1.8 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.1.8' --notes-file docs/release-0.1.8.md
+            gh release create v0.2.0 --draft --target "$GITHUB_SHA" --title 'NeuralAudio PNAM 0.2.0' --notes-file docs/release-0.2.0.md
           fi
-      - name: Retire the superseded 0.1.7 branch (one-time, lease-checked migration)
-        run: |
-          set -euo pipefail
-          old_ref='refs/heads/release/v0.1.7-planar-a2'
-          expected='6446dd93d9339346810ed8a31126e0a1d28281af'
-          old_sha=$(git ls-remote origin "$old_ref" | awk '{print $1}')
-          if [ -z "$old_sha" ]; then
-            echo "Old branch already retired"
-            exit 0
-          fi
-          if [ "$old_sha" != "$expected" ] || ! git merge-base --is-ancestor "$old_sha" "$GITHUB_SHA"; then
-            echo "::warning::Old branch changed or is not an ancestor; leaving it untouched"
-            exit 0
-          fi
-          git push --force-with-lease="$old_ref:$expected" origin ":$old_ref"
-          echo "Retired the superseded branch; its history is on 0.1.8"
   native:
     needs: prepare-draft
     strategy:
@@ -143,18 +127,18 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh release view v0.1.8 --json isDraft --jq .isDraft)" = true
-          test "$(gh release view v0.1.8 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
+          test "$(gh release view v0.2.0 --json isDraft --jq .isDraft)" = true
+          test "$(gh release view v0.2.0 --json targetCommitish --jq .targetCommitish)" = "$GITHUB_SHA"
           assets=()
           for platform in linux-x64 linux-arm64 macos-arm64 macos-x64 rpi4-arm64 rpi5-arm64; do
-            path="packages/NeuralAudio-0.1.8-$platform.tar.gz"
+            path="packages/NeuralAudio-0.2.0-$platform.tar.gz"
             test -s "$path"
             tar -tzf "$path" > /dev/null
             assets+=("$path")
           done
-          path=packages/NeuralAudio-0.1.8-windows-x64.zip
+          path=packages/NeuralAudio-0.2.0-windows-x64.zip
           test -s "$path"
           python3 -m zipfile -t "$path"
           assets+=("$path")
-          gh release upload v0.1.8 "${assets[@]}" --clobber
-          test "$(gh release view v0.1.8 --json isDraft --jq .isDraft)" = true
+          gh release upload v0.2.0 "${assets[@]}" --clobber
+          test "$(gh release view v0.2.0 --json isDraft --jq .isDraft)" = true

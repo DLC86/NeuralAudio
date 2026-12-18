@@ -1,6 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
 
-project(NeuralAudio VERSION 0.1.8)
+# The NeuralAudio version. NeuralAudio::GetVersion() reports it.
+project(NeuralAudio VERSION 0.2.0)
 
 option(BUILD_PNAM_TESTS "Build PNAM regression tests and example" ON)
 
@@ -34,6 +35,16 @@ if(BUILD_PNAM_TESTS)
     enable_testing()
     add_executable(upstream_models_test Tests/UpstreamModelsTest.cpp)
     target_link_libraries(upstream_models_test PRIVATE NeuralAudio)
+    target_compile_definitions(upstream_models_test PRIVATE EXPECTED_NEURALAUDIO_VERSION="${NeuralAudio_VERSION}")
+    add_executable(version_capi_test Tests/VersionCapiTest.c)
+    set_target_properties(version_capi_test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/version-test")
+    target_link_libraries(version_capi_test PRIVATE NeuralAudioCAPI)
+    target_compile_definitions(version_capi_test PRIVATE EXPECTED_NEURALAUDIO_VERSION="${NeuralAudio_VERSION}")
+    if(WIN32)
+        add_custom_command(TARGET version_capi_test POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:NeuralAudioCAPI> $<TARGET_FILE_DIR:version_capi_test>)
+    endif()
+    add_test(NAME version_capi COMMAND version_capi_test)
     if(BUILD_STATIC_INTERNAL_NAMA2)
         target_compile_definitions(upstream_models_test PRIVATE TEST_NATIVE_STATIC_A2)
     endif()

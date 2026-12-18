@@ -21,6 +21,9 @@
 
 namespace NeuralAudio
 {
+	// The NeuralAudio version the library was built as ("major.minor.patch")
+	const char* GetVersion();
+
 	enum class OutputMode { Raw, Calibrated, Normalized, Auto };
 
 	enum EModelLoadMode

@@ -16,7 +16,7 @@ For a complete comparison with upstream, see the
 For implementation details, see the [PNAM integration guide](PNAM.md) and
 [standalone C example](Examples/PnamRender.c).
 
-## A2 backend comparison (0.1.8 draft)
+## A2 backend comparison (0.2.0 draft)
 
 The new upstream tiled internal WaveNet engine is available for static and
 compatible non-standard A2 models. The shared NAM Core still serves parametric
@@ -27,7 +27,7 @@ Core. Configure `DEFAULT_STANDARD_A2_NAMCORE=OFF` for upstream-style automatic
 internal engine preference.
 Set `NAM_DISABLE_A2_PLANAR=1` before model creation to compare the previous
 shared-Core layout. The internal engine does not replace the parametric
-weight-ramping kernels. See [draft release notes](docs/release-0.1.8.md).
+weight-ramping kernels. See [draft release notes](docs/release-0.2.0.md).
 
 ## What this fork adds or changes compared with upstream
 

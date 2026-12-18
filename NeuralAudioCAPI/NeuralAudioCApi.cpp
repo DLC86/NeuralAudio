@@ -17,6 +17,11 @@ struct NeuralModelLoader
 	NeuralAudio::NeuralModelLoader* loader;
 };
 
+const char* GetNeuralAudioVersion()
+{
+	return NeuralAudio::GetVersion();
+}
+
 NeuralModelLoader* CreateLoader()
 {
 	NeuralModelLoader* loader = new NeuralModelLoader();

@@ -22,6 +22,9 @@ extern "C" {
 typedef struct NeuralModel NeuralModel;
 typedef struct NeuralModelLoader NeuralModelLoader;
 
+// Static, null-terminated version string owned by the library; do not free.
+NA_EXTERN const char* GetNeuralAudioVersion(void);
+
 NA_EXTERN NeuralModelLoader* CreateLoader();
 
 NA_EXTERN void DeleteLoader(NeuralModelLoader* loader);
